@@ -555,10 +555,10 @@ DDPM 원논문은 모든 실험에서 $T=1000$을 썼으므로, 표본 하나를
 같은 변수 $z$에 대한 두 분포 $q(z)$와 $p(z)$의 KL divergence는 다음과 같다.
 
 $$
-D_{\mathrm{KL}}(q\,\|\,p)=\mathbb{E}_{q(z)}\!\left[\log\frac{q(z)}{p(z)}\right].
+D_{\mathrm{KL}}(q\,\|\,p)=\mathbb{E}_{z\sim q(z)}\!\left[\log\frac{q(z)}{p(z)}\right].
 $$
 
-$\mathbb{E}_{q(z)}$는 $z$를 $q$에서 뽑았을 때의 평균이다.
+$\mathbb{E}_{z\sim q(z)}$는 $z$를 $q$에서 뽑았을 때의 평균이다.
 $q$에서 표본을 뽑고, 그 표본에 $q$가 주는 밀도와 $p$가 주는 밀도의 log 비율을 평균한 값이다.
 $q$가 자주 내는 값에 $p$가 낮은 밀도를 주면 이 값이 커진다.
 KL divergence는 항상 0 이상이고, 두 분포가 같을 때만 0이다.
@@ -623,7 +623,7 @@ $$
 아래첨자가 $t-1$인 것은 이 항이 $x_{t-1}$의 분포를 비교하기 때문이다.
 
 $$
-L_{t-1}=\mathbb{E}_{\epsilon}\!\left[
+L_{t-1}=\mathbb{E}_{\epsilon\sim\mathcal{N}(0,I)}\!\left[
 \frac{\beta_t^2}{2\sigma_t^2\alpha_t(1-\bar\alpha_t)}
 \left\|\epsilon-\epsilon_\theta(x_t,t)\right\|^2\right]+C_t.
 $$
@@ -644,8 +644,7 @@ DDPM의 schedule에서는 noise가 아주 작은 단계의 비중이 줄어, 신
 
 ### 2-6. Likelihood와 ELBO
 
-단계마다 모델의 분포를 forward process posterior에 맞추는 것이 왜 옳은 학습인지는 아직 말하지 않았다.
-이 손실은 생성 모델의 일반적인 학습 목표인 maximum likelihood에서 나오고, 그 유도에 ELBO라는 도구를 쓴다.
+생성 모델의 일반적인 학습 목표인 maximum likelihood를 이해하고, 그 유도에 ELBO라는 도구를 살펴보자.
 ELBO는 구조가 더 단순한 VAE(variational autoencoder)에서 먼저 보고, 그다음 diffusion model로 넓힌다.
 
 학습 이미지들을 모은 데이터셋이 있고, 생성 모델이 정하는 분포 $p_\theta$가 있다.
@@ -666,17 +665,33 @@ Likelihood가 클수록 모델의 분포가 학습 이미지가 있는 곳에 �
 
 먼저 VAE를 보자.[^reparam]
 VAE는 encoder와 decoder라는 두 신경망으로 이루어진다.
+이미지 $x$가 잠재 변수(latent variable) $z$를 거쳐 다시 이미지 $x'$로 나온다.
 
-<Figure src={vaeBasic.src} alt="왼쪽의 입력 x가 초록색 encoder를 지나 가운데 빨간 칸의 분포가 되고, 파란색 decoder를 지나 오른쪽의 출력이 된다." caption="VAE의 구조. Encoder는 이미지 x를 받아 가운데의 보이지 않는 변수 z의 분포를 내고, decoder는 z에서 이미지를 되살린다. 새 이미지를 만들 때는 decoder 쪽만 쓴다." source="EugenioTL, VAE Basic" />
+<Figure src={vaeBasic.src} alt="왼쪽의 입력 x가 초록색 encoder를 지나 가운데 빨간 칸의 분포가 되고, 파란색 decoder를 지나 오른쪽의 출력이 된다." caption="VAE의 구조. Encoder는 이미지 x를 받아 latent variable z의 분포를 내고, decoder는 z에서 이미지를 되살린다. 새 이미지를 만들 때는 decoder 쪽만 쓴다." source="EugenioTL, VAE Basic" />
 
-이미지를 만드는 쪽인 decoder부터 보자.
-VAE는 보이지 않는 변수 $z$를 거쳐 이미지 $x$를 만든다.
+그림의 왼쪽부터 따라가면 다음과 같다.
 
-1. $z$를 간단한 분포 $p(z)=\mathcal{N}(0,I)$에서 뽑는다. 이 분포를 prior라 한다.
-2. Decoder라는 신경망이 $z$를 받아 $x$의 분포 $p_\theta(x\mid z)$를 정하고, 거기서 $x$를 뽑는다.
+1. Encoder가 이미지 $x$를 받아 $z$의 분포 $q_\phi(z\mid x)$를 낸다. $\phi$는 encoder의 파라미터다.
+2. 이 분포에서 $z$를 하나 뽑는다.
+3. Decoder가 $z$를 받아 이미지의 분포 $p_\theta(x\mid z)$를 내고, 여기서 복원한 이미지 $x'$를 얻는다. $\theta$는 decoder의 파라미터다.
 
-같은 $x$를 만들 수 있는 $z$는 여럿이다.
-그래서 $x$가 나올 밀도는 모든 $z$에 대해 더한, 즉 적분한 값이다.
+여기서 encoder가 내는 것은 $z$의 값 하나가 아니라 분포다.
+구체적으로는 Gaussian의 평균과 표준편차를 낸다.
+
+값 하나가 아닌 분포를 내게 하는 이유는 생성에 있다.
+학습이 끝난 뒤 새 이미지는 decoder만으로 만든다.
+이때는 encoder에 넣을 이미지가 없다.
+그래서 $z$를 미리 정해 둔 간단한 분포 $p(z)=\mathcal{N}(0,I)$에서 뽑아 decoder에 넣는다.
+이 분포를 prior라 한다.
+
+따라서 VAE의 학습에는 바라는 것이 둘 있다.
+
+- 복원한 $x'$가 원래의 $x$에 가까워야 한다.
+- Encoder가 내는 $z$의 분포가 prior에서 크게 벗어나지 않아야 한다. 그래야 prior에서 뽑은 $z$도 decoder가 다룰 수 있다.
+
+이 두 가지는 likelihood를 키우려는 목표에서 함께 나온다.
+모델이 이미지를 만드는 과정은 prior에서 $z$를 뽑고 decoder로 $x$를 만드는 것이다.
+같은 $x$를 만들 수 있는 $z$는 여럿이므로, $x$가 나올 밀도는 모든 $z$에 대해 더한, 즉 적분한 값이다.
 
 $$
 p_\theta(x)=\int p_\theta(x\mid z)\,p(z)\,dz.
@@ -685,16 +700,14 @@ $$
 Decoder가 신경망이라서 이 적분은 직접 계산할 수 없다.
 이처럼 다른 변수를 적분해 얻은 likelihood를 marginal likelihood 또는 evidence라 한다.
 
-그래서 VAE는 신경망을 하나 더 둔다.
-Encoder라는 신경망이 $x$를 받아, 그 $x$를 만들었을 법한 $z$의 분포 $q_\phi(z\mid x)$를 낸다.
-$\phi$는 encoder의 파라미터다.
-적분 안에 이 $q_\phi$를 곱하고 나눈다.
+여기에 encoder를 쓴다.
+적분 안에 encoder의 분포 $q_\phi(z\mid x)$를 곱하고 나눈다.
 
 $$
 \begin{aligned}
 p_\theta(x)
 &=\int q_\phi(z\mid x)\,\frac{p_\theta(x\mid z)\,p(z)}{q_\phi(z\mid x)}\,dz\\
-&=\mathbb{E}_{q_\phi(z\mid x)}\!\left[\frac{p_\theta(x\mid z)\,p(z)}{q_\phi(z\mid x)}\right].
+&=\mathbb{E}_{z\sim q_\phi(z\mid x)}\!\left[\frac{p_\theta(x\mid z)\,p(z)}{q_\phi(z\mid x)}\right].
 \end{aligned}
 $$
 
@@ -703,7 +716,7 @@ $$
 양변에 log를 취한다.
 
 $$
-\log p_\theta(x)=\log\mathbb{E}_{q_\phi(z\mid x)}\!\left[\frac{p_\theta(x\mid z)\,p(z)}{q_\phi(z\mid x)}\right].
+\log p_\theta(x)=\log\mathbb{E}_{z\sim q_\phi(z\mid x)}\!\left[\frac{p_\theta(x\mid z)\,p(z)}{q_\phi(z\mid x)}\right].
 $$
 
 여기까지는 등식이지만 아직 계산할 수 없다.
@@ -711,41 +724,40 @@ log가 평균 바깥에 있어서, 평균을 정확히 알아야 log를 취할 �
 log를 평균 안으로 옮기면 계산할 수 있게 되는 대신 값이 작아진다.
 log는 큰 값을 눌러 주는 오목 함수라서, 평균의 log는 log의 평균보다 항상 크거나 같다.
 이 성질이 Jensen 부등식이다.
-예를 들어 두 값 1과 4에서 평균의 log는 $\log2.5\approx0.92$이고, log의 평균은 $(\log1+\log4)/2\approx0.69$다.
 
 $$
 \log p_\theta(x)\geq
-\mathbb{E}_{q_\phi(z\mid x)}\!\left[\log\frac{p_\theta(x\mid z)\,p(z)}{q_\phi(z\mid x)}\right]
+\mathbb{E}_{z\sim q_\phi(z\mid x)}\!\left[\log\frac{p_\theta(x\mid z)\,p(z)}{q_\phi(z\mid x)}\right]
 =\operatorname{ELBO}(x).
 $$
 
 우변이 **ELBO**(evidence lower bound)로, 이름 그대로 log evidence의 하한이다.
 VAE는 $\log p_\theta(x)$ 대신 이 하한을 키운다.
-log 안의 곱을 둘로 나누면 ELBO의 뜻이 드러난다.
+log 안의 곱을 둘로 나누면 앞에서 바란 두 가지가 그대로 나온다.
 
 $$
 \operatorname{ELBO}(x)=
-\mathbb{E}_{q_\phi(z\mid x)}\bigl[\log p_\theta(x\mid z)\bigr]
+\mathbb{E}_{z\sim q_\phi(z\mid x)}\bigl[\log p_\theta(x\mid z)\bigr]
 -D_{\mathrm{KL}}\bigl(q_\phi(z\mid x)\,\|\,p(z)\bigr).
 $$
 
-- 첫 항은 encoder가 고른 $z$에서 decoder가 원래의 $x$를 얼마나 잘 되살리는지를 잰다. 복원 항이라 한다.
-- 둘째 항은 encoder가 내는 $z$의 분포가 prior에서 얼마나 벗어나는지를 잰다. 생성할 때는 $z$를 prior에서 뽑으므로, 두 분포가 가까워야 한다.
+- 첫 항은 encoder가 고른 $z$에서 decoder가 원래의 $x$에 높은 밀도를 주는지를 잰다. $x'$가 $x$에 가까워야 한다는 의미이고, 복원(reconstruction) 항이라 한다.
+- 둘째 항은 encoder가 내는 $z$의 분포가 prior에서 얼마나 벗어나는지를 잰다. 앞에 마이너스가 붙어 있어서, ELBO를 키우면 이 차이가 줄어든다.
 
 Diffusion model도 같은 틀에 들어간다.[^luo]
-보이지 않는 변수가 $z$ 하나에서 $x_1,\ldots,x_T$로 늘어났을 뿐이다.
+잠재 변수가 $z$ 하나에서 $x_1,\ldots,x_T$로 늘어났을 뿐이다.
 
 | VAE | Diffusion model |
 |---|---|
 | 이미지 $x$ | 이미지 $x_0$ |
-| 보이지 않는 변수 $z$ | $x_1,\ldots,x_T$, 줄여서 $x_{1:T}$ |
+| 잠재 변수 $z$ | $x_1,\ldots,x_T$, 줄여서 $x_{1:T}$ |
 | prior $p(z)$ | 출발 분포 $p(x_T)$ |
-| decoder $p_\theta(x\mid z)$ | 역방향 전이 $p_\theta(x_{t-1}\mid x_t)$를 $T$번 |
+| decoder $p_\theta(x\mid z)$ | reverse process $p_\theta(x_{t-1}\mid x_t)$를 $T$번 |
 | encoder $q_\phi(z\mid x)$ | forward process $q(x_{1:T}\mid x_0)$ |
 
 가장 큰 차이는 encoder다.
 VAE는 encoder를 학습하지만, diffusion model은 noise를 더하는 forward process를 그대로 쓰므로 학습할 파라미터가 없다.[^ddpm]
-또 보이지 않는 변수 하나하나가 이미지와 같은 크기다.
+또 잠재 변수 하나하나가 이미지와 같은 크기다.
 
 대응표를 따라 VAE의 식을 옮겨 쓴다.
 VAE에서 $x$와 $z$가 함께 나올 밀도는 $p_\theta(x\mid z)\,p(z)$였다.
@@ -755,18 +767,18 @@ $$
 p_\theta(x_{0:T})=p(x_T)\prod_{t=1}^{T}p_\theta(x_{t-1}\mid x_t).
 $$
 
-Likelihood는 이 밀도를 보이지 않는 변수에 대해 적분한 값이고, 역시 직접 계산할 수 없다.
+Likelihood는 이 밀도를 잠재 변수에 대해 적분한 값이고, 역시 직접 계산할 수 없다.
 
 $$
 p_\theta(x_0)=\int p_\theta(x_{0:T})\,dx_{1:T}.
 $$
 
 ELBO도 같은 유도로 얻는다.
-$\mathbb{E}_q$는 $x_{1:T}$를 forward process $q(x_{1:T}\mid x_0)$에서 뽑았을 때의 평균이다.
+평균은 $x_{1:T}$를 forward process $q(x_{1:T}\mid x_0)$에서 뽑아서 낸다.
 
 $$
 \log p_\theta(x_0)\geq
-\mathbb{E}_{q}\!\left[\log\frac{p_\theta(x_{0:T})}{q(x_{1:T}\mid x_0)}\right]
+\mathbb{E}_{x_{1:T}\sim q(x_{1:T}\mid x_0)}\!\left[\log\frac{p_\theta(x_{0:T})}{q(x_{1:T}\mid x_0)}\right]
 =\operatorname{ELBO}(x_0).
 $$
 
@@ -774,16 +786,16 @@ $$
 
 $$
 -\operatorname{ELBO}(x_0)
-=\mathbb{E}_{q}\!\left[\log\frac{q(x_{1:T}\mid x_0)}{p_\theta(x_{0:T})}\right].
+=\mathbb{E}_{x_{1:T}\sim q(x_{1:T}\mid x_0)}\!\left[\log\frac{q(x_{1:T}\mid x_0)}{p_\theta(x_{0:T})}\right].
 $$
 
 VAE에서는 ELBO가 두 항으로 나뉘었다.
-Diffusion model에서는 보이지 않는 변수가 $T$개라서 단계별 항이 더 생긴다.
+Diffusion model에서는 잠재 변수가 $T$개라서 단계별 항이 더 생긴다.
 $q(x_{1:T}\mid x_0)$와 $p_\theta(x_{0:T})$는 둘 다 전이들의 곱이고, 곱의 log는 합이다.
 
 $$
 -\operatorname{ELBO}(x_0)
-=\mathbb{E}_{q}\!\left[-\log p(x_T)+\sum_{t=1}^{T}\log\frac{q(x_t\mid x_{t-1})}{p_\theta(x_{t-1}\mid x_t)}\right].
+=\mathbb{E}_{x_{1:T}\sim q(x_{1:T}\mid x_0)}\!\left[-\log p(x_T)+\sum_{t=1}^{T}\log\frac{q(x_t\mid x_{t-1})}{p_\theta(x_{t-1}\mid x_t)}\right].
 $$
 
 합의 각 항은 forward 전이와 모델의 전이를 비교한다.
@@ -814,7 +826,7 @@ $\log q(x_T\mid x_0)$는 $-\log p(x_T)$와 묶인다.
 $t=1$의 항은 뒤집지 않고 둔 $\log q(x_1\mid x_0)-\log p_\theta(x_0\mid x_1)$인데, 앞부분이 위에서 남은 $-\log q(x_1\mid x_0)$와 지워진다.
 
 $$
--\operatorname{ELBO}(x_0)=\mathbb{E}_{q}\Bigl[\log\frac{q(x_T\mid x_0)}{p(x_T)} +\sum_{t=2}^{T}\log\frac{q(x_{t-1}\mid x_t,x_0)}{p_\theta(x_{t-1}\mid x_t)} -\log p_\theta(x_0\mid x_1)\Bigr].
+-\operatorname{ELBO}(x_0)=\mathbb{E}_{x_{1:T}\sim q(x_{1:T}\mid x_0)}\Bigl[\log\frac{q(x_T\mid x_0)}{p(x_T)} +\sum_{t=2}^{T}\log\frac{q(x_{t-1}\mid x_t,x_0)}{p_\theta(x_{t-1}\mid x_t)} -\log p_\theta(x_0\mid x_1)\Bigr].
 $$
 
 세 종류의 항을 각각 평균하면 다음과 같이 정리된다.[^ddpm]
@@ -828,19 +840,19 @@ L_T=D_{\mathrm{KL}}\bigl(q(x_T\mid x_0)\,\|\,p(x_T)\bigr).
 $$
 
 $$
-L_{t-1}=\mathbb{E}_{q(x_t\mid x_0)}\Bigl[
+L_{t-1}=\mathbb{E}_{x_t\sim q(x_t\mid x_0)}\Bigl[
 D_{\mathrm{KL}}\bigl(q(x_{t-1}\mid x_t,x_0)\,\|\,p_\theta(x_{t-1}\mid x_t)\bigr)\Bigr].
 $$
 
 $$
-L_0=-\mathbb{E}_{q(x_1\mid x_0)}\bigl[\log p_\theta(x_0\mid x_1)\bigr].
+L_0=-\mathbb{E}_{x_1\sim q(x_1\mid x_0)}\bigl[\log p_\theta(x_0\mid x_1)\bigr].
 $$
 
 세 항을 VAE의 두 항과 나란히 놓으면 다음과 같다.
 
 - $L_0$는 VAE의 복원 항에 해당한다. 마지막 단계에서 모델이 실제 $x_0$를 얼마나 잘 되살리는지를 잰다.
 - $L_T$는 VAE의 KL 항에 해당한다. Forward process의 끝이 출발 분포에서 얼마나 벗어나는지를 잰다. VAE와 달리 forward process에 학습할 파라미터가 없어서 이 항은 상수이고 학습에서 빠진다.
-- $L_{t-1}$은 VAE에는 없던 항으로, 보이지 않는 변수가 여러 단계로 이어져 있어서 생긴다. 이것이 앞 절에서 계산한 바로 그 값이고, $x_t$에 대한 평균이 앞 절에서는 $\epsilon$에 대한 평균으로 쓰였다.
+- $L_{t-1}$은 VAE에는 없던 항으로, 잠재 변수가 여러 단계로 이어져 있어서 생긴다. 이것이 앞 절에서 계산한 바로 그 값이고, $x_t$에 대한 평균이 앞 절에서는 $\epsilon$에 대한 평균으로 쓰였다.
 
 따라서 단계마다 모델의 분포를 forward process posterior에 맞추는 일은 ELBO를 키우는 일이고, likelihood의 하한을 키우는 일이다.
 
@@ -1051,7 +1063,7 @@ $$
 \begin{aligned}
 \nabla_{x_t}\log p_t(x_t)
 &=\int p(x_0\mid x_t)\,\nabla_{x_t}\log q_t(x_t\mid x_0)\,dx_0\\
-&=\mathbb{E}_{p(x_0\mid x_t)}
+&=\mathbb{E}_{x_0\sim p(x_0\mid x_t)}
 \left[\nabla_{x_t}\log q_t(x_t\mid x_0)\right].
 \end{aligned}
 $$
