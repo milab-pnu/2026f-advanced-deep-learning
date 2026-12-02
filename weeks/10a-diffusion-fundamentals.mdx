@@ -231,7 +231,8 @@ $$
 분모에는 $x_{t-1}$이 들어 있지 않다.
 그래서 주어진 $x_t$와 $x_0$에서 $x_{t-1}$의 후보를 바꾸어도 분모는 같고, 분모는 posterior 밀도의 적분이 1이 되게 하는 상수 역할만 한다.
 결국 posterior의 모양은 분자의 두 Gaussian을 $x_{t-1}$의 함수로 보고 곱한 것으로 정해진다.
-$x_{t-1}$에 대한 Gaussian 둘을 곱하면 다시 Gaussian이 되므로, $t\geq2$에서 posterior도 Gaussian이다.[^ddpm]
+$x_{t-1}$의 함수로 보면 두 항 모두 Gaussian 꼴이고, 이런 함수 둘을 곱하면 다시 Gaussian 꼴이 된다.
+그래서 $t\geq2$에서 posterior도 Gaussian이다.[^ddpm]
 
 $$
 q(x_{t-1}\mid x_t,x_0)
@@ -253,11 +254,17 @@ $\bar\alpha_0=1$로 정의한다.
 $t=1$에서는 조건의 $x_0$가 곧 목표 상태라 posterior가 $x_0$ 한 점에 몰린다.
 그래서 DDPM은 이 단계를 학습 목적에서 $x_1$로부터 $x_0$를 복원하는 항으로 따로 다룬다.[^ddpm]
 
+<Callout type="example">
+1차원에서 $\alpha_1=\alpha_2=0.8$, $x_0=2$, $x_2=1.9$라고 하자.
+$\bar\alpha_1=0.8$, $\bar\alpha_2=0.64$, $\beta_2=0.2$이므로 posterior 평균은 $\tilde\mu_2\approx0.497x_0+0.497x_2\approx1.938$이고 분산은 $\tilde\beta_2=0.2^2/0.36\approx0.111$이다.
+원본과 현재 상태를 알아도 $x_1$은 하나로 정해지지 않고, 이 평균 주변에 분포한다.
+</Callout>
+
 <Details summary="Gaussian을 곱해 posterior 구하기">
 
 $u=x_{t-1}$로 놓고, $u$에 의존하지 않는 정규화 상수를 잠시 제외한다.
-Bayes 식의 두 Gaussian에 음의 log를 취하면 다음과 같다.
 $\|v\|^2$는 벡터 $v$의 각 원소를 제곱해 더한 값이다.
+Bayes 식의 두 Gaussian에 음의 log를 취하면 다음과 같다.
 
 $$
 \frac{\|x_t-\sqrt{\alpha_t}u\|^2}{2\beta_t}
