@@ -5,6 +5,7 @@ order: 0
 ---
 
 import imageDiffusionProcess from "./assets/week10-image-diffusion-process.webp";
+import vaeBasic from "./assets/week10-vae-basic.png";
 import reversePosterior from "./assets/week10-reverse-posterior.png";
 import scoreField from "./assets/week10-score-field.png";
 
@@ -543,121 +544,62 @@ DDPM은 마지막 단계 $t=1$에서 추가 noise를 넣지 않는다($z=0$).
 $x_{t-1}$을 만들려면 $x_t$에서 낸 예측이 필요하므로, 이 호출들은 동시에 처리할 수 없다.
 DDPM 원논문은 모든 실험에서 $T=1000$을 썼으므로, 표본 하나를 만드는 데 신경망을 1000번 차례로 호출한다.
 
-### 2-5. ELBO와 학습 목적
+### 2-5. KL divergence에서 noise 오차로
 
-앞의 학습 절차는 noise의 제곱 오차를 줄인다.
-이 손실이 왜 생성 모델의 학습 목적이 되는지는 모델이 데이터에 주는 likelihood에서 출발하면 드러난다.
-연속값 데이터를 모델링할 때 우리는 학습 데이터의 likelihood, 즉 밀도 $p_\theta(x_0)$를 키우고 싶다.
-그러나 생성 모델의 결합 분포를 $x_1,\ldots,x_T$에 대해 모두 적분해야 하므로 $p_\theta(x_0)$를 직접 계산하기 어렵다.
-이 결합 분포는 생성의 출발 분포 $p(x_T)$와 모델의 역방향 전이를 곱한 것이다.
+학습은 모델의 분포 $p_\theta(x_{t-1}\mid x_t)$를 forward process posterior $q(x_{t-1}\mid x_t,x_0)$에 가깝게 만든다고 했다.
+그런데 학습 절차가 실제로 줄이는 것은 noise의 제곱 오차였다.
+두 분포를 가깝게 만드는 일이 어떻게 noise의 제곱 오차가 되는지 본다.
 
-$$
-p_\theta(x_{0:T})=p(x_T)\prod_{t=1}^{T}p_\theta(x_{t-1}\mid x_t).
-$$
-
-계산할 수 있는 forward 경로 분포 $q(x_{1:T}\mid x_0)$를 이용하면 log likelihood의 하한인 ELBO(evidence lower bound)를 얻는다.
-ELBO의 evidence는 $p_\theta(x_0)$를 가리킨다.
-이 하한을 키우는 것은 **negative ELBO**를 줄이는 것과 같다.
-먼저 고정된 데이터 $x_0$ 하나에 대해 그 관계를 적으면 다음과 같다.
+먼저 두 분포가 얼마나 다른지 재는 값이 필요하다.
+대표적인 것이 KL divergence다.
+같은 변수 $z$에 대한 두 분포 $q(z)$와 $p(z)$의 KL divergence는 다음과 같다.
 
 $$
-\begin{aligned}
--\log p_\theta(x_0)&\leq L_{\mathrm{VLB}}(x_0),\\
-L_{\mathrm{VLB}}(x_0)&=\mathbb{E}_{q(x_{1:T}\mid x_0)}
-\left[\log\frac{q(x_{1:T}\mid x_0)}{p_\theta(x_{0:T})}\right].
-\end{aligned}
+D_{\mathrm{KL}}(q\,\|\,p)=\mathbb{E}_{q(z)}\!\left[\log\frac{q(z)}{p(z)}\right].
 $$
 
-아래첨자 VLB는 variational lower bound를 줄인 것으로, $L_{\mathrm{VLB}}(x_0)=-\operatorname{ELBO}(x_0)$다.
-$\mathbb{E}$는 아래첨자의 분포에서 표본을 뽑았을 때의 평균이다.
-이 부등식은 Jensen 부등식에서 나온다.
-즉 학습은 $-\log p_\theta(x_0)$를 직접 최소화하는 대신, 계산과 표본 추출이 가능한 상한을 최적화한다.
-모든 $x_0$에 대한 학습 목적은 데이터 분포에서 이 상한을 평균한 값이다.
+$\mathbb{E}_{q(z)}$는 $z$를 $q$에서 뽑았을 때의 평균이다.
+$q$에서 표본을 뽑고, 그 표본에 $q$가 주는 밀도와 $p$가 주는 밀도의 log 비율을 평균한 값이다.
+$q$가 자주 내는 값에 $p$가 낮은 밀도를 주면 이 값이 커진다.
+KL divergence는 항상 0 이상이고, 두 분포가 같을 때만 0이다.
 
-<Details summary="Jensen 부등식으로 상한 얻기">
+<Callout type="example">
+분산이 1로 같은 두 1차원 Gaussian을 비교해 보자.
+평균이 0과 1이면 KL divergence는 $(0-1)^2/2=0.5$이고, 평균이 0과 2이면 $(0-2)^2/2=2$다.
+분산이 같을 때 KL divergence는 두 평균의 차이를 제곱한 값에 비례한다.
+</Callout>
 
-$q=q(x_{1:T}\mid x_0)$, $p=p_\theta(x_{0:T})$로 줄여 쓰면, $p_\theta(x_0)$는 중간 상태에 대해 $p$를 적분한 값이다.
-$q$를 곱했다 나누어 그 적분을 기댓값으로 바꾼다.
-
-$$
-\begin{aligned}
-\log p_\theta(x_0)
-&=\log\int q\,\frac{p}{q}\,dx_{1:T}\\
-&=\log\mathbb{E}_{q}\!\left[\frac{p}{q}\right]
-\geq\mathbb{E}_{q}\!\left[\log\frac{p}{q}\right].
-\end{aligned}
-$$
-
-$\log$는 오목 함수이므로 기댓값의 log가 log의 기댓값 이상이다.
-마지막 항이 ELBO다.
-양변에 마이너스를 붙이면 부등호 방향이 바뀌어 본문의 negative ELBO 상한을 얻는다.
-</Details>
-
-두 분포 $q$와 $p$의 차이를 측정하는 KL divergence는 다음과 같다.
+이 예시의 성질이 여기서 그대로 쓰인다.
+비교하려는 두 분포가 모두 Gaussian이기 때문이다.
+Forward process posterior는 평균이 $\tilde\mu_t$이고 분산이 $\tilde\beta_t I$다.
+모델의 분포는 평균이 $\mu_\theta$이고, 분산은 학습하지 않고 $\sigma_t^2 I$로 고정한다.
+이런 두 $d$차원 Gaussian 사이의 KL divergence는 다음과 같다.
 
 $$
-D_{\mathrm{KL}}(q\|p)=\mathbb{E}_{q}\!\left[\log\frac{q}{p}\right]\geq0.
-$$
-
-KL divergence는 $q$를 기준으로 log 밀도 비율을 평균한 값이며, 두 분포가 같으면 0이다.
-일반적으로 순서를 바꾸면 값도 달라지므로 $q\|p$의 방향을 구분한다.
-
-이 상한을 forward와 reverse의 단계별 분포로 분해하면 다음 세 종류의 항이 나온다.[^ddpm]
-수식을 짧게 쓰기 위해 중간 단계의 forward process posterior와 모델 분포 사이의 KL을 $K_t(x_t,x_0)$라 두자.
-
-$$
-\begin{aligned}
-K_t(x_t,x_0)={}&D_{\mathrm{KL}}\!\left(
-q(x_{t-1}\mid x_t,x_0)\right.\\
-&\left.\,\|\,p_\theta(x_{t-1}\mid x_t)\right).
-\end{aligned}
+D_{\mathrm{KL}}\bigl(q(x_{t-1}\mid x_t,x_0)\,\|\,p_\theta(x_{t-1}\mid x_t)\bigr)
+=\frac{\|\tilde\mu_t-\mu_\theta\|^2}{2\sigma_t^2}+C_t.
 $$
 
 $$
-\begin{aligned}
-L_{\mathrm{VLB}}(x_0)={}&D_{\mathrm{KL}}\!\left(q(x_T\mid x_0)\,\|\,p(x_T)\right)\\
-&+\sum_{t=2}^{T}\mathbb{E}_{q(x_t\mid x_0)}[K_t(x_t,x_0)]\\
-&-\mathbb{E}_{q(x_1\mid x_0)}[\log p_\theta(x_0\mid x_1)].
-\end{aligned}
+C_t=\frac{d}{2}\left(\frac{\tilde\beta_t}{\sigma_t^2}-1+\log\frac{\sigma_t^2}{\tilde\beta_t}\right).
 $$
 
-첫 항은 forward 끝의 분포와 생성 출발 분포의 차이다.
-중간 항은 원본을 알 때 계산할 수 있는 forward process posterior와 원본 없이 작동하는 모델의 역방향 분포를 비교한다.
-마지막 항은 $x_1$이 주어졌을 때 모델이 실제 $x_0$에 부여한 음의 log likelihood를 평균한 복원 손실이다.
-DDPM은 이 마지막 단계의 분포 $p_\theta(x_0\mid x_1)$을 평균이 $\mu_\theta(x_1,1)$인 Gaussian에서 만든다.
-원래 픽셀 값은 256개 정수 중 하나이므로, 정규화한 축에서 각 정수가 차지하는 구간에 대해 이 Gaussian을 적분한 값을 그 픽셀 값의 확률로 쓴다.[^ddpm]
-Forward schedule과 출발 분포 $p(x_T)$를 고정하면 첫 항은 모델 파라미터 $\theta$에 의존하지 않는다.
+첫 항은 두 평균이 얼마나 떨어져 있는지를, $C_t$는 두 분산이 얼마나 다른지를 잰다.
+$C_t$에는 $\theta$가 없다.
+그래서 두 분포를 가깝게 만드는 일은 두 평균을 가깝게 만드는 일이 된다.
 
-<Details summary="단계별 KL이 나오는 이유">
-
-Bayes 규칙을 변형하면 $t\geq2$에서 다음이 성립한다.
+두 평균은 이미 noise로 나타내 두었다.
 
 $$
-q(x_t\mid x_{t-1})
-=\frac{q(x_{t-1}\mid x_t,x_0)\,q(x_t\mid x_0)}
-{q(x_{t-1}\mid x_0)}.
+\tilde\mu_t=\frac{1}{\sqrt{\alpha_t}}
+\left(x_t-\frac{\beta_t}{\sqrt{1-\bar\alpha_t}}\epsilon\right),
+\qquad
+\mu_\theta=\frac{1}{\sqrt{\alpha_t}}
+\left(x_t-\frac{\beta_t}{\sqrt{1-\bar\alpha_t}}\epsilon_\theta(x_t,t)\right).
 $$
 
-이를 $q(x_{1:T}\mid x_0)$의 전이 곱에 넣으면 인접한 주변 분포 $q(x_t\mid x_0)$들이 서로 약분된다.
-마지막에 $q(x_T\mid x_0)$와 $q(x_1\mid x_0)$이 남으며, $q(x_1\mid x_0)$은 첫 전이와 상쇄된다.
-남은 forward process posterior와 모델의 역방향 전이를 각각 짝지어 log 비율의 기댓값을 취하면 중간 KL들이 된다.
-끝에 남는 출발 분포 $p(x_T)$의 log 비율이 첫 KL이고, 모델의 $p_\theta(x_0\mid x_1)$이 복원 항이다.
-</Details>
-
-### 2-6. KL에서 noise 오차로
-
-이제 중간 단계 하나를 자세히 보자.
-$t\geq2$에서 forward process posterior의 분산은 $\tilde\beta_t I$다.
-모델의 분산은 학습하지 않고 $\sigma_t^2 I$로 고정하자.
-두 Gaussian 사이의 KL을 전개하면, 평균과 관련된 부분은 다음과 같다.
-
-$$
-K_t(x_t,x_0)=\frac{\|\tilde\mu_t-\mu_\theta\|^2}{2\sigma_t^2}+C_t.
-$$
-
-분자의 $\|\cdot\|^2$는 벡터의 각 원소를 제곱해 더한 값이다.
-$C_t$는 분산과 차원에 관한 항이며, 이 고정 분산 설정에서는 $\theta$에 의존하지 않는다.
-두 평균을 noise로 표현한 식에 넣으면 $x_t$ 항은 서로 지워진다.
+두 식은 noise 자리만 다르다.
+빼면 $x_t$ 항이 지워지고 noise의 차이만 남는다.
 
 $$
 \tilde\mu_t-\mu_\theta
@@ -665,21 +607,28 @@ $$
 \bigl(\epsilon-\epsilon_\theta(x_t,t)\bigr).
 $$
 
-제곱 노름을 취하고 데이터의 $x_0$와 forward noise에 대해 평균한 중간 KL을 $L_{t-1}$이라 쓰면 다음과 같다.
+이를 KL divergence의 식에 넣는다.
 
 $$
-\begin{aligned}
-L_{t-1}={}&\mathbb{E}_{x_0,\epsilon}\!\Bigl[
-\frac{\beta_t^2}{2\sigma_t^2\alpha_t(1-\bar\alpha_t)}\\
-&\quad\cdot\left\|\epsilon-\epsilon_\theta(x_t,t)\right\|^2\Bigr]+C_t.
-\end{aligned}
+D_{\mathrm{KL}}\bigl(q(x_{t-1}\mid x_t,x_0)\,\|\,p_\theta(x_{t-1}\mid x_t)\bigr)
+=\frac{\beta_t^2}{2\sigma_t^2\alpha_t(1-\bar\alpha_t)}
+\left\|\epsilon-\epsilon_\theta(x_t,t)\right\|^2+C_t.
 $$
 
-즉 모델 분포를 forward process posterior에 가깝게 만드는 문제를 **표준화한 누적 noise $\epsilon$과 신경망의 예측을 비교하는 문제**로 쓸 수 있다.
-가중치는 $t$와 분산 선택에 따라 달라진다.
+두 분포의 차이가 noise의 제곱 오차에 가중치를 곱한 값이 되었다.
+즉 모델의 분포를 forward process posterior에 맞추는 일은, 섞어 넣은 noise $\epsilon$을 신경망이 맞히게 하는 일과 같다.
 
-DDPM은 각 단계의 이 가중치를 없앤 단순화된 목적을 쓴다.[^ddpm]
-매 학습에서 $t$를 균일하게 뽑고, 그 단계의 noise 오차를 줄인다.
+위의 값은 $x_t$ 하나, 곧 뽑힌 $\epsilon$ 하나에 대한 것이다.
+이를 $\epsilon$에 대해 평균한 값이 단계 $t$의 손실이고, DDPM의 표기를 따라 $L_{t-1}$이라 쓴다.
+아래첨자가 $t-1$인 것은 이 항이 $x_{t-1}$의 분포를 비교하기 때문이다.
+
+$$
+L_{t-1}=\mathbb{E}_{\epsilon}\!\left[
+\frac{\beta_t^2}{2\sigma_t^2\alpha_t(1-\bar\alpha_t)}
+\left\|\epsilon-\epsilon_\theta(x_t,t)\right\|^2\right]+C_t.
+$$
+
+DDPM은 여기서 단계마다 다른 가중치를 없애고, 단계 $t$를 균일하게 뽑아 평균한 단순한 손실을 쓴다.[^ddpm]
 
 $$
 L_{\mathrm{simple}}=
@@ -688,15 +637,216 @@ L_{\mathrm{simple}}=
 $$
 
 여기서 $x_t=\sqrt{\bar\alpha_t}x_0+\sqrt{1-\bar\alpha_t}\epsilon$이다.
-$t=1$의 복원 항도 이 손실에서는 같은 noise 예측 형태로 다루고, 학습할 것이 없는 출발 분포 항은 빠진다.
-모든 단계의 제곱 오차에 같은 가중치를 주면서, 원래 ELBO에서 각 단계가 차지하던 비중이 달라진다.
-DDPM의 schedule에서는 noise가 아주 작은 단계의 쉬운 denoising 항이 덜 반영되고, 신경망은 큰 $t$의 어려운 denoising에 집중한다.
-DDPM 실험에서는 단순 손실로 학습했을 때 생성 이미지의 품질이 더 좋았다.[^ddpm]
+앞에서 본 학습 절차의 네 단계가 이 평균의 표본 하나를 계산하는 과정이다.
+
+가중치를 없애면 각 단계가 손실에서 차지하는 비중이 달라진다.
+DDPM의 schedule에서는 noise가 아주 작은 단계의 비중이 줄어, 신경망이 noise가 큰 단계의 어려운 denoising에 더 집중한다.
+
+### 2-6. Likelihood와 ELBO
+
+단계마다 모델의 분포를 forward process posterior에 맞추는 것이 왜 옳은 학습인지는 아직 말하지 않았다.
+이 손실은 생성 모델의 일반적인 학습 목표인 maximum likelihood에서 나오고, 그 유도에 ELBO라는 도구를 쓴다.
+ELBO는 구조가 더 단순한 VAE(variational autoencoder)에서 먼저 보고, 그다음 diffusion model로 넓힌다.
+
+학습 이미지들을 모은 데이터셋이 있고, 생성 모델이 정하는 분포 $p_\theta$가 있다.
+데이터셋에서 뽑은 이미지 하나를 $x$라 하면, $p_\theta(x)$는 파라미터가 $\theta$일 때 모델의 분포에서 $x$가 나올 밀도다.
+이를 likelihood라 하고 $p(x\mid\theta)$라고도 쓴다.
 
 <Callout type="example">
-1차원에서 실제 $\epsilon=0.5$이고 모델 예측이 $0.2$라면 제곱 오차는 $(0.5-0.2)^2=0.09$다.
-같은 데이터를 다른 $t$와 다른 noise로 여러 번 뽑아 학습하면 신경망은 다양한 noise 수준에 대응하는 예측을 배운다.
+모델이 1차원 Gaussian 하나이고 파라미터가 평균과 표준편차 $\theta=(\mu,\sigma)$라고 하자.
+학습 이미지에 해당하는 값이 $x=0$ 하나다.
+$\theta=(0,1)$이면 $p_\theta(x)=\mathcal{N}(0;0,1)\approx0.399$이고 $\log p_\theta(x)\approx-0.92$다.
+$\theta=(2,1)$이면 $p_\theta(x)=\mathcal{N}(0;2,1)\approx0.054$이고 $\log p_\theta(x)\approx-2.92$다.
+같은 $x$인데 $\theta$에 따라 값이 달라지고, 분포의 중심이 $x$에 가까운 $\theta=(0,1)$ 쪽이 크다.
 </Callout>
+
+Likelihood가 클수록 모델의 분포가 학습 이미지가 있는 곳에 모여 있다.
+그래서 데이터셋의 이미지들에 대해 $\log p_\theta(x)$의 평균이 커지도록 $\theta$를 학습한다.
+이 방법이 maximum likelihood다.
+
+먼저 VAE를 보자.[^reparam]
+VAE는 encoder와 decoder라는 두 신경망으로 이루어진다.
+
+<Figure src={vaeBasic.src} alt="왼쪽의 입력 x가 초록색 encoder를 지나 가운데 빨간 칸의 분포가 되고, 파란색 decoder를 지나 오른쪽의 출력이 된다." caption="VAE의 구조. Encoder는 이미지 x를 받아 가운데의 보이지 않는 변수 z의 분포를 내고, decoder는 z에서 이미지를 되살린다. 새 이미지를 만들 때는 decoder 쪽만 쓴다." source="EugenioTL, VAE Basic" />
+
+이미지를 만드는 쪽인 decoder부터 보자.
+VAE는 보이지 않는 변수 $z$를 거쳐 이미지 $x$를 만든다.
+
+1. $z$를 간단한 분포 $p(z)=\mathcal{N}(0,I)$에서 뽑는다. 이 분포를 prior라 한다.
+2. Decoder라는 신경망이 $z$를 받아 $x$의 분포 $p_\theta(x\mid z)$를 정하고, 거기서 $x$를 뽑는다.
+
+같은 $x$를 만들 수 있는 $z$는 여럿이다.
+그래서 $x$가 나올 밀도는 모든 $z$에 대해 더한, 즉 적분한 값이다.
+
+$$
+p_\theta(x)=\int p_\theta(x\mid z)\,p(z)\,dz.
+$$
+
+Decoder가 신경망이라서 이 적분은 직접 계산할 수 없다.
+이처럼 다른 변수를 적분해 얻은 likelihood를 marginal likelihood 또는 evidence라 한다.
+
+그래서 VAE는 신경망을 하나 더 둔다.
+Encoder라는 신경망이 $x$를 받아, 그 $x$를 만들었을 법한 $z$의 분포 $q_\phi(z\mid x)$를 낸다.
+$\phi$는 encoder의 파라미터다.
+적분 안에 이 $q_\phi$를 곱하고 나눈다.
+
+$$
+\begin{aligned}
+p_\theta(x)
+&=\int q_\phi(z\mid x)\,\frac{p_\theta(x\mid z)\,p(z)}{q_\phi(z\mid x)}\,dz\\
+&=\mathbb{E}_{q_\phi(z\mid x)}\!\left[\frac{p_\theta(x\mid z)\,p(z)}{q_\phi(z\mid x)}\right].
+\end{aligned}
+$$
+
+값은 그대로이고 읽는 방법만 바뀌었다.
+모든 $z$에 대한 적분이, encoder가 고른 $z$에 대한 평균이 되었다.
+양변에 log를 취한다.
+
+$$
+\log p_\theta(x)=\log\mathbb{E}_{q_\phi(z\mid x)}\!\left[\frac{p_\theta(x\mid z)\,p(z)}{q_\phi(z\mid x)}\right].
+$$
+
+여기까지는 등식이지만 아직 계산할 수 없다.
+log가 평균 바깥에 있어서, 평균을 정확히 알아야 log를 취할 수 있기 때문이다.
+log를 평균 안으로 옮기면 계산할 수 있게 되는 대신 값이 작아진다.
+log는 큰 값을 눌러 주는 오목 함수라서, 평균의 log는 log의 평균보다 항상 크거나 같다.
+이 성질이 Jensen 부등식이다.
+예를 들어 두 값 1과 4에서 평균의 log는 $\log2.5\approx0.92$이고, log의 평균은 $(\log1+\log4)/2\approx0.69$다.
+
+$$
+\log p_\theta(x)\geq
+\mathbb{E}_{q_\phi(z\mid x)}\!\left[\log\frac{p_\theta(x\mid z)\,p(z)}{q_\phi(z\mid x)}\right]
+=\operatorname{ELBO}(x).
+$$
+
+우변이 **ELBO**(evidence lower bound)로, 이름 그대로 log evidence의 하한이다.
+VAE는 $\log p_\theta(x)$ 대신 이 하한을 키운다.
+log 안의 곱을 둘로 나누면 ELBO의 뜻이 드러난다.
+
+$$
+\operatorname{ELBO}(x)=
+\mathbb{E}_{q_\phi(z\mid x)}\bigl[\log p_\theta(x\mid z)\bigr]
+-D_{\mathrm{KL}}\bigl(q_\phi(z\mid x)\,\|\,p(z)\bigr).
+$$
+
+- 첫 항은 encoder가 고른 $z$에서 decoder가 원래의 $x$를 얼마나 잘 되살리는지를 잰다. 복원 항이라 한다.
+- 둘째 항은 encoder가 내는 $z$의 분포가 prior에서 얼마나 벗어나는지를 잰다. 생성할 때는 $z$를 prior에서 뽑으므로, 두 분포가 가까워야 한다.
+
+Diffusion model도 같은 틀에 들어간다.[^luo]
+보이지 않는 변수가 $z$ 하나에서 $x_1,\ldots,x_T$로 늘어났을 뿐이다.
+
+| VAE | Diffusion model |
+|---|---|
+| 이미지 $x$ | 이미지 $x_0$ |
+| 보이지 않는 변수 $z$ | $x_1,\ldots,x_T$, 줄여서 $x_{1:T}$ |
+| prior $p(z)$ | 출발 분포 $p(x_T)$ |
+| decoder $p_\theta(x\mid z)$ | 역방향 전이 $p_\theta(x_{t-1}\mid x_t)$를 $T$번 |
+| encoder $q_\phi(z\mid x)$ | forward process $q(x_{1:T}\mid x_0)$ |
+
+가장 큰 차이는 encoder다.
+VAE는 encoder를 학습하지만, diffusion model은 noise를 더하는 forward process를 그대로 쓰므로 학습할 파라미터가 없다.[^ddpm]
+또 보이지 않는 변수 하나하나가 이미지와 같은 크기다.
+
+대응표를 따라 VAE의 식을 옮겨 쓴다.
+VAE에서 $x$와 $z$가 함께 나올 밀도는 $p_\theta(x\mid z)\,p(z)$였다.
+Diffusion model에서는 경로 하나가 나올 밀도이고, 출발 분포와 각 단계의 전이를 곱한 것이다.
+
+$$
+p_\theta(x_{0:T})=p(x_T)\prod_{t=1}^{T}p_\theta(x_{t-1}\mid x_t).
+$$
+
+Likelihood는 이 밀도를 보이지 않는 변수에 대해 적분한 값이고, 역시 직접 계산할 수 없다.
+
+$$
+p_\theta(x_0)=\int p_\theta(x_{0:T})\,dx_{1:T}.
+$$
+
+ELBO도 같은 유도로 얻는다.
+$\mathbb{E}_q$는 $x_{1:T}$를 forward process $q(x_{1:T}\mid x_0)$에서 뽑았을 때의 평균이다.
+
+$$
+\log p_\theta(x_0)\geq
+\mathbb{E}_{q}\!\left[\log\frac{p_\theta(x_{0:T})}{q(x_{1:T}\mid x_0)}\right]
+=\operatorname{ELBO}(x_0).
+$$
+
+손실은 줄이는 쪽으로 쓰므로 부호를 바꾼 $-\operatorname{ELBO}(x_0)$를 줄인다.
+
+$$
+-\operatorname{ELBO}(x_0)
+=\mathbb{E}_{q}\!\left[\log\frac{q(x_{1:T}\mid x_0)}{p_\theta(x_{0:T})}\right].
+$$
+
+VAE에서는 ELBO가 두 항으로 나뉘었다.
+Diffusion model에서는 보이지 않는 변수가 $T$개라서 단계별 항이 더 생긴다.
+$q(x_{1:T}\mid x_0)$와 $p_\theta(x_{0:T})$는 둘 다 전이들의 곱이고, 곱의 log는 합이다.
+
+$$
+-\operatorname{ELBO}(x_0)
+=\mathbb{E}_{q}\!\left[-\log p(x_T)+\sum_{t=1}^{T}\log\frac{q(x_t\mid x_{t-1})}{p_\theta(x_{t-1}\mid x_t)}\right].
+$$
+
+합의 각 항은 forward 전이와 모델의 전이를 비교한다.
+그런데 두 전이는 방향이 반대다.
+$q(x_t\mid x_{t-1})$은 $x_t$의 분포이고 $p_\theta(x_{t-1}\mid x_t)$는 $x_{t-1}$의 분포라서, 그대로는 같은 대상을 비교하는 것이 아니다.
+그래서 forward 전이를 Bayes 규칙으로 뒤집어 $x_{t-1}$의 분포로 바꾼다.
+Forward process posterior를 구할 때 쓴 식을 $q(x_t\mid x_{t-1})$에 대해 정리하면 $t\geq2$에서 다음과 같다.
+
+$$
+q(x_t\mid x_{t-1})
+=q(x_{t-1}\mid x_t,x_0)\,\frac{q(x_t\mid x_0)}{q(x_{t-1}\mid x_0)}.
+$$
+
+이 식을 넣으면 $t\geq2$의 각 항이 두 부분으로 나뉜다.
+
+$$
+\log\frac{q(x_t\mid x_{t-1})}{p_\theta(x_{t-1}\mid x_t)} =\log\frac{q(x_{t-1}\mid x_t,x_0)}{p_\theta(x_{t-1}\mid x_t)} +\log q(x_t\mid x_0)-\log q(x_{t-1}\mid x_0).
+$$
+
+첫 부분은 같은 $x_{t-1}$에 대해 forward process posterior와 모델의 분포를 견주는 log 비율이다.
+이것을 평균하면 KL divergence가 된다.
+둘째 부분은 $t=2$부터 $T$까지 더하면 이웃한 항끼리 지워진다.
+예를 들어 $T=3$이면 $[\log q(x_2\mid x_0)-\log q(x_1\mid x_0)]+[\log q(x_3\mid x_0)-\log q(x_2\mid x_0)]$에서 $\log q(x_2\mid x_0)$가 지워진다.
+일반적으로 양 끝인 $\log q(x_T\mid x_0)-\log q(x_1\mid x_0)$만 남는다.
+
+남은 것을 모은다.
+$\log q(x_T\mid x_0)$는 $-\log p(x_T)$와 묶인다.
+$t=1$의 항은 뒤집지 않고 둔 $\log q(x_1\mid x_0)-\log p_\theta(x_0\mid x_1)$인데, 앞부분이 위에서 남은 $-\log q(x_1\mid x_0)$와 지워진다.
+
+$$
+-\operatorname{ELBO}(x_0)=\mathbb{E}_{q}\Bigl[\log\frac{q(x_T\mid x_0)}{p(x_T)} +\sum_{t=2}^{T}\log\frac{q(x_{t-1}\mid x_t,x_0)}{p_\theta(x_{t-1}\mid x_t)} -\log p_\theta(x_0\mid x_1)\Bigr].
+$$
+
+세 종류의 항을 각각 평균하면 다음과 같이 정리된다.[^ddpm]
+
+$$
+-\operatorname{ELBO}(x_0)=L_T+\sum_{t=2}^{T}L_{t-1}+L_0.
+$$
+
+$$
+L_T=D_{\mathrm{KL}}\bigl(q(x_T\mid x_0)\,\|\,p(x_T)\bigr).
+$$
+
+$$
+L_{t-1}=\mathbb{E}_{q(x_t\mid x_0)}\Bigl[
+D_{\mathrm{KL}}\bigl(q(x_{t-1}\mid x_t,x_0)\,\|\,p_\theta(x_{t-1}\mid x_t)\bigr)\Bigr].
+$$
+
+$$
+L_0=-\mathbb{E}_{q(x_1\mid x_0)}\bigl[\log p_\theta(x_0\mid x_1)\bigr].
+$$
+
+세 항을 VAE의 두 항과 나란히 놓으면 다음과 같다.
+
+- $L_0$는 VAE의 복원 항에 해당한다. 마지막 단계에서 모델이 실제 $x_0$를 얼마나 잘 되살리는지를 잰다.
+- $L_T$는 VAE의 KL 항에 해당한다. Forward process의 끝이 출발 분포에서 얼마나 벗어나는지를 잰다. VAE와 달리 forward process에 학습할 파라미터가 없어서 이 항은 상수이고 학습에서 빠진다.
+- $L_{t-1}$은 VAE에는 없던 항으로, 보이지 않는 변수가 여러 단계로 이어져 있어서 생긴다. 이것이 앞 절에서 계산한 바로 그 값이고, $x_t$에 대한 평균이 앞 절에서는 $\epsilon$에 대한 평균으로 쓰였다.
+
+따라서 단계마다 모델의 분포를 forward process posterior에 맞추는 일은 ELBO를 키우는 일이고, likelihood의 하한을 키우는 일이다.
+
+$L_{\mathrm{simple}}$은 이 $-\operatorname{ELBO}(x_0)$에서 $L_T$를 빼고 각 단계의 가중치를 없앤 것이다.
+$L_0$에 해당하는 $t=1$도 같은 noise 예측 형태로 다룬다.[^ddpm]
+그래서 $L_{\mathrm{simple}}$은 ELBO와 정확히 같은 값이 아니라, 단계별 비중을 바꾼 변형이다.
 
 ## 3. 연속 시간의 diffusion
 
@@ -718,10 +868,7 @@ $\beta(t)$는 짧은 구간에 새로 더하는 독립 noise의 단위 시간당
 한 단계 식에 $\sqrt{1-\beta(t)\Delta t}\approx1-\frac12\beta(t)\Delta t$를 대입하고 현재 상태를 빼면, 작은 $\Delta t$에서 다음 근사를 얻는다.
 
 $$
-\begin{aligned}
-x_{t+\Delta t}-x_t\approx{}&-\frac12\beta(t)x_t\Delta t\\
-&+\sqrt{\beta(t)}\sqrt{\Delta t}\,\epsilon,
-\end{aligned}
+x_{t+\Delta t}-x_t\approx-\frac12\beta(t)x_t\Delta t +\sqrt{\beta(t)}\sqrt{\Delta t}\,\epsilon,
 $$
 
 여기서 $\epsilon\sim\mathcal{N}(0,I)$다.
@@ -812,10 +959,7 @@ p(y\mid x)\propto p_{t-h}(y)\,p(x\mid y).
 $$
 
 $$
-\begin{aligned}
-p(x\mid y)\approx{}&\mathcal{N}\!\bigl(x;\,y+f(y,t-h)h,\\
-&g(t-h)^2h\bigr).
-\end{aligned}
+p(x\mid y)\approx\mathcal{N}\!\bigl(x;\,y+f(y,t-h)h, g(t-h)^2h\bigr).
 $$
 
 $h$가 아주 작으면 후보 $y$는 보통 $x$ 근처에 있다.
@@ -827,11 +971,7 @@ $\log p_{t-h}(y)$를 $x$ 근처에서 일차 전개하면 log 밀도의 변화�
 Gaussian의 log 밀도에 이 일차항을 더해 완전제곱으로 묶으면, $h$의 주요 항에서 역방향의 평균 변화는 다음과 같다.
 
 $$
-\begin{aligned}
-\mathbb{E}[y-x\mid x_t=x]
-\approx{}&-f(x,t)h\\
-&+g(t)^2h\nabla_x\log p_t(x).
-\end{aligned}
+\mathbb{E}[y-x\mid x_t=x] \approx-f(x,t)h +g(t)^2h\nabla_x\log p_t(x).
 $$
 
 첫 항은 forward drift를 거슬러 가는 효과이고, 둘째 항은 이전 상태의 밀도가 높은 쪽으로 가중하는 효과다.
@@ -852,10 +992,7 @@ $x=2$이면 score가 $-2$이므로 더 높은 밀도가 있는 0 쪽을 가리�
 VP SDE의 역방향 drift에 대입하면 다음과 같다.
 
 $$
-\begin{aligned}
-dx={}&\left[-\frac12\beta(t)x-\beta(t)\nabla_x\log p_t(x)\right]dt\\
-&+\sqrt{\beta(t)}\,d\bar w.
-\end{aligned}
+dx=\left[-\frac12\beta(t)x-\beta(t)\nabla_x\log p_t(x)\right]dt +\sqrt{\beta(t)}\,d\bar w.
 $$
 
 역시간 한 걸음의 길이를 $h>0$으로 놓고 $dt=-h$를 대입하면 score 항의 변화는 $+\beta(t)h\nabla_x\log p_t(x)$다.
@@ -866,11 +1003,7 @@ $s_\theta(x_t,t)$는 알 수 없는 주변 score를 대신하는 신경망의 �
 $z\sim\mathcal{N}(0,I)$를 새로 뽑으면 VP SDE의 근사 갱신은 다음과 같다.
 
 $$
-\begin{aligned}
-x_{t-h}\approx{}&x_t+
-\left[\frac12\beta(t)x_t+\beta(t)s_\theta(x_t,t)\right]h\\
-&+\sqrt{\beta(t)h}\,z.
-\end{aligned}
+x_{t-h}\approxx_t+ \left[\frac12\beta(t)x_t+\beta(t)s_\theta(x_t,t)\right]h +\sqrt{\beta(t)h}\,z.
 $$
 
 이 식은 역시간의 $dt=-h$를 대입하고, 길이 $h$인 역시간 구간의 Brownian 증가량을 $\sqrt h\,z$로 표본 추출한 결과다.
@@ -895,12 +1028,7 @@ $$
 예를 들어 시간별 양의 가중치 $\lambda(t)$를 사용하는 목적은 다음과 같다.
 
 $$
-\begin{aligned}
-L_{\mathrm{score}}={}&\mathbb{E}_{t,x_0,x_t}\!\Bigl[
-\lambda(t)\\
-&\quad\cdot\left\|s_\theta(x_t,t)-\nabla_{x_t}\log q_t(x_t\mid x_0)\right\|^2
-\Bigr].
-\end{aligned}
+L_{\mathrm{score}}=\mathbb{E}_{t,x_0,x_t}\!\Bigl[ \lambda(t) \left\|s_\theta(x_t,t)-\nabla_{x_t}\log q_t(x_t\mid x_0)\right\|^2 \Bigr].
 $$
 
 여기서 $x_0$는 데이터에서, $x_t$는 그 원본의 조건부 분포에서 뽑는다.
@@ -952,6 +1080,7 @@ $\lambda(t)=1-\bar\alpha(t)$를 선택하면 noise 오차의 가중치가 1이 �
 
 [^survey]: Yang, L., Zhang, Z., Song, Y., et al. (2024). Diffusion Models: A Comprehensive Survey of Methods and Applications. *ACM Computing Surveys*, 56(4), 105:1–105:39. [논문](https://arxiv.org/abs/2209.00796).
 [^sohl]: Sohl-Dickstein, J., Weiss, E. A., Maheswaranathan, N., & Ganguli, S. (2015). Deep Unsupervised Learning using Nonequilibrium Thermodynamics. *ICML*. [논문](https://arxiv.org/abs/1503.03585).
+[^luo]: Luo, C. (2022). Understanding Diffusion Models: A Unified Perspective. *arXiv*. [논문](https://arxiv.org/abs/2208.11970).
 [^ddpm]: Ho, J., Jain, A., & Abbeel, P. (2020). Denoising Diffusion Probabilistic Models. *NeurIPS*. [논문](https://arxiv.org/abs/2006.11239).
 [^vdm]: Kingma, D. P., Salimans, T., Poole, B., & Ho, J. (2021). Variational Diffusion Models. *NeurIPS*. [논문](https://arxiv.org/abs/2107.00630).
 [^reparam]: Kingma, D. P., & Welling, M. (2014). Auto-Encoding Variational Bayes. *ICLR*. [논문](https://arxiv.org/abs/1312.6114).
