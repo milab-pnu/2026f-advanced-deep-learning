@@ -191,7 +191,7 @@ DDPM의 생성 과정은 학습된 평균과 정한 분산으로 이전 단계�
 
 학습할 때는 forward 과정에 넣은 원본 $x_0$를 알고 있다.
 이때는 $x_t$와 $x_0$가 함께 주어졌을 때 한 단계 전 상태가 어디에 있을지 나타내는 조건부 분포 $q(x_{t-1}\mid x_t,x_0)$를 계산할 수 있다.
-이를 **posterior**라고 부르자.
+DDPM은 이 분포를 **forward process posterior**라 부른다.[^ddpm]
 여기서 조건으로 주는 $x_0$는 실제 학습 이미지이고, 생성 모델에 들어가는 입력은 아니다.
 
 이 분포는 Bayes 규칙으로 구한다.
@@ -231,8 +231,8 @@ $$
 분자는 원본에서 그 이전 상태가 나올 가능성과, 그 상태에서 현재 $x_t$가 나올 가능성을 곱한 것이다.
 원본에서 멀지 않으면서 현재 상태로 이어지기도 쉬운 $x_{t-1}$일수록 분자가 크다.
 분모에는 $x_{t-1}$이 들어 있지 않다.
-그래서 주어진 $x_t$와 $x_0$에서 $x_{t-1}$의 후보를 바꾸어도 분모는 같고, 분모는 posterior 밀도의 적분이 1이 되게 하는 상수 역할만 한다.
-결국 posterior의 모양은 분자의 두 Gaussian을 $x_{t-1}$의 함수로 보고 곱한 것으로 정해진다.
+그래서 주어진 $x_t$와 $x_0$에서 $x_{t-1}$의 후보를 바꾸어도 분모는 같고, 분모는 forward process posterior 밀도의 적분이 1이 되게 하는 상수 역할만 한다.
+결국 forward process posterior의 모양은 분자의 두 Gaussian을 $x_{t-1}$의 함수로 보고 곱한 것으로 정해진다.
 
 두 Gaussian을 직접 곱해 보자.
 먼저 확률 밀도 함수(probability density function, pdf)를 적는다.
@@ -267,7 +267,7 @@ q(x_{t-1}\mid x_0)=\frac{1}{\bigl(2\pi(1-\bar\alpha_{t-1})\bigr)^{d/2}}\exp\!\le
 $$
 
 두 pdf를 곱하면 앞의 계수끼리, 지수 함수끼리 곱해진다.
-앞의 두 계수에는 $x_{t-1}$이 없으므로 posterior의 모양과 무관한 상수다.
+앞의 두 계수에는 $x_{t-1}$이 없으므로 forward process posterior의 모양과 무관한 상수다.
 지수 함수끼리 곱하면 지수가 더해진다.
 그래서 분자는 상수 배를 빼면 $\exp(-E)$ 꼴이고, $E$는 다음과 같다.
 
@@ -298,8 +298,8 @@ $$
 E=\frac{A}{2}\left\|x_{t-1}-\frac{b}{A}\right\|^2+\text{상수}.
 $$
 
-지수가 이 꼴인 함수는 평균이 $b/A$이고 분산이 $1/A$인 Gaussian이다.
-그래서 $t\geq2$에서 posterior도 Gaussian이다.[^ddpm]
+지수가 이 꼴인 함수는 평균이 $b/A$이고 분산이 $1/A$인 Gaussian이다.<Sidenote>곱해도 같은 꼴이 유지되는 것은 우연이 아니다. Gaussian은 exponential family에 속하고, 이 계열의 분포는 pdf를 곱하면 지수 안의 항이 더해질 뿐 꼴이 바뀌지 않는다. Exponential family의 정의는 [유니의 공부의 해설](https://process-mining.tistory.com/142)을 참고한다.</Sidenote>
+그래서 $t\geq2$에서 forward process posterior도 Gaussian이다.[^ddpm]
 
 남은 일은 $A$와 $b/A$를 정리하는 것이다.
 $A$를 통분하고 $\alpha_t+\beta_t=1$과 $\alpha_t\bar\alpha_{t-1}=\bar\alpha_t$를 쓰면 분자가 $1-\bar\alpha_t$로 줄어든다.
@@ -330,35 +330,35 @@ $$
 
 $\bar\alpha_0=1$로 정의한다.
 이 평균에서 원본과 현재 상태에 곱하는 계수는 단계마다 달라진다.
-$t=1$에서는 조건의 $x_0$가 곧 목표 상태라 posterior가 $x_0$ 한 점에 몰린다.
+$t=1$에서는 조건의 $x_0$가 곧 목표 상태라 forward process posterior가 $x_0$ 한 점에 몰린다.
 그래서 DDPM은 이 단계를 학습 목적에서 $x_1$로부터 $x_0$를 복원하는 항으로 따로 다룬다.[^ddpm]
 
 <Callout type="example">
 1차원에서 $\alpha_1=\alpha_2=0.8$, $x_0=2$, $x_2=1.9$라고 하자.
-$\bar\alpha_1=0.8$, $\bar\alpha_2=0.64$, $\beta_2=0.2$이므로 posterior 평균은 $\tilde\mu_2\approx0.497x_0+0.497x_2\approx1.938$이고 분산은 $\tilde\beta_2=0.2^2/0.36\approx0.111$이다.
+$\bar\alpha_1=0.8$, $\bar\alpha_2=0.64$, $\beta_2=0.2$이므로 forward process posterior 평균은 $\tilde\mu_2\approx0.497x_0+0.497x_2\approx1.938$이고 분산은 $\tilde\beta_2=0.2^2/0.36\approx0.111$이다.
 원본과 현재 상태를 알아도 $x_1$은 하나로 정해지지 않고, 이 평균 주변에 분포한다.
 </Callout>
 
-**생성할 때는 원본을 모르므로 이 posterior를 직접 쓸 수 없다.**
+**생성할 때는 원본을 모르므로 이 forward process posterior를 직접 쓸 수 없다.**
 $\tilde\mu_t$의 식에 $x_0$가 들어 있기 때문이다.
-그래도 posterior를 구한 이유는 학습에 있다.
-학습할 때는 $x_0$를 알고 있으므로, posterior를 모델이 맞춰야 할 정답으로 쓸 수 있다.
+그래도 forward process posterior를 구한 이유는 학습에 있다.
+학습할 때는 $x_0$를 알고 있으므로, forward process posterior를 모델이 맞춰야 할 정답으로 쓸 수 있다.
 모델 $p_\theta(x_{t-1}\mid x_t)$는 $x_0$ 없이 $x_t$와 $t$만 보고, 이 정답에 가까운 분포를 내도록 학습한다.
 
 <Figure src={reversePosterior.src} alt="시간순으로 배열한 상태 사이에 아래쪽 검은 화살표가 오른쪽으로 향한다. 가운데의 현재 상태에서 한 단계 왼쪽으로 분홍색과 초록색 화살표가 나란히 향한다." caption="가운데 xₜ에서 왼쪽 xₜ₋₁로 가는 두 화살표를 비교해 보자. 분홍색 분포 q는 원본 x₀까지 알고 계산한 학습 기준이다. 초록색 분포 p는 현재 상태와 시간만 받은 모델의 예측이다. 학습은 초록색 분포를 분홍색 분포에 가깝게 만든다." source="Luo (2022), Figure 5" wide />
 
 모델이 정답을 매번 정확히 맞힐 수는 없다.
-같은 $x_t$가 여러 원본에서 나올 수 있고 원본마다 posterior가 다른데, 모델은 지금의 $x_t$가 어느 원본에서 왔는지 모르기 때문이다.
-대신 여러 원본으로 학습을 반복하면, 모델의 분포는 그 $x_t$를 만들 수 있는 원본들의 posterior를 평균한 분포에 가까워진다.
+같은 $x_t$가 여러 원본에서 나올 수 있고 원본마다 forward process posterior가 다른데, 모델은 지금의 $x_t$가 어느 원본에서 왔는지 모르기 때문이다.
+대신 여러 원본으로 학습을 반복하면, 모델의 분포는 그 $x_t$를 만들 수 있는 원본들의 forward process posterior를 평균한 분포에 가까워진다.
 이 평균한 분포가 원본을 모르는 역방향 분포 $q(x_{t-1}\mid x_t)$이고, 생성에 필요한 것이 바로 이 분포다.
 그림의 초록색 $p$는 이 분포를 근사하는 모델 $p_\theta$다.
 
 평균한 분포는 정확한 Gaussian이 아니어서, 모델의 Gaussian은 근사다.
 다만 한 단계에 더하는 noise가 작을수록 역방향 분포가 Gaussian에 가까워지므로, 단계를 잘게 나누면 이 근사의 오차도 줄어든다.[^sohl]
 
-### 2-3. Posterior 평균에서 noise 예측으로
+### 2-3. Forward process posterior 평균에서 noise 예측으로
 
-모델이 정해야 하는 것은 역방향 Gaussian의 평균이고, 그 정답은 posterior 평균 $\tilde\mu_t(x_t,x_0)$다.
+모델이 정해야 하는 것은 역방향 Gaussian의 평균이고, 그 정답은 forward process posterior 평균 $\tilde\mu_t(x_t,x_0)$다.
 이 식에 들어가는 두 값 가운데 $x_t$는 모델도 입력으로 받는다.
 모델이 모르는 것은 $x_0$ 하나다.
 그런데 $x_t$는 $x_0$에 noise $\epsilon$을 섞어 만든 값이다.
@@ -376,7 +376,7 @@ $$
 x_0=\frac{x_t-\sqrt{1-\bar\alpha_t}\epsilon}{\sqrt{\bar\alpha_t}}.
 $$
 
-이 $x_0$를 posterior 평균 $\tilde\mu_t$에 대입한다.
+이 $x_0$를 forward process posterior 평균 $\tilde\mu_t$에 대입한다.
 $\tilde\mu_t$는 $x_0$ 항과 $x_t$ 항의 합이었다.
 
 $$
@@ -420,7 +420,7 @@ $$
 =\frac{\beta_t}{\sqrt{\alpha_t}\sqrt{1-\bar\alpha_t}}.
 $$
 
-두 계수를 넣고 $1/\sqrt{\alpha_t}$로 묶으면 posterior 평균이 $x_t$와 $\epsilon$만으로 표현된다.
+두 계수를 넣고 $1/\sqrt{\alpha_t}$로 묶으면 forward process posterior 평균이 $x_t$와 $\epsilon$만으로 표현된다.
 
 $$
 \tilde\mu_t(x_t,x_0)
@@ -428,7 +428,7 @@ $$
 \left(x_t-\frac{\beta_t}{\sqrt{1-\bar\alpha_t}}\epsilon\right).
 $$
 
-따라서 $x_t$와 $t$를 알고 있을 때 posterior 평균을 정하는 데 필요한 나머지 정보는 이 표현의 $\epsilon$이다.
+따라서 $x_t$와 $t$를 알고 있을 때 forward process posterior 평균을 정하는 데 필요한 나머지 정보는 이 표현의 $\epsilon$이다.
 
 DDPM은 $x_t$와 $t$에서 noise를 예측하는 신경망 $\epsilon_\theta(x_t,t)$를 두고, 실제 $\epsilon$ 대신 이 예측을 식에 넣는다.
 
@@ -511,10 +511,10 @@ x_{t-1}=\mu_\theta(x_t,t)+\sigma_t z,\qquad z\sim\mathcal{N}(0,I).
 $$
 
 $z$는 모델이 예측한 $\epsilon_\theta$와 다른 새로운 표본이다.
-DDPM은 $\sigma_t^2$로 forward 분산 $\beta_t$와 posterior 분산 $\tilde\beta_t$를 모두 시험했고, 두 선택의 결과는 비슷했다.[^ddpm]
+DDPM은 $\sigma_t^2$로 forward 분산 $\beta_t$와 forward process posterior 분산 $\tilde\beta_t$를 모두 시험했고, 두 선택의 결과는 비슷했다.[^ddpm]
 앞의 예처럼 $x_t=1.9$, $\alpha_t=0.8$, $\bar\alpha_t=0.64$이고 신경망이 noise를 0.5로 예측했다면 $\mu_\theta\approx1.938$이다.
 이 가상 예에서는 예측과 실제 누적 noise를 같게 놓았으므로 원본을 아는 경우와 평균이 일치한다.
-분산을 앞에서 계산한 posterior 분산 $\tilde\beta_t\approx0.111$로 고정한다면 표준편차는 약 $0.333$이다.
+분산을 앞에서 계산한 forward process posterior 분산 $\tilde\beta_t\approx0.111$로 고정한다면 표준편차는 약 $0.333$이다.
 새로 뽑은 $z=0.5$에 이 표준편차를 곱해 평균에 더하면 $x_{t-1}\approx1.938+0.333\times0.5\approx2.10$이다.
 DDPM은 마지막 단계 $t=1$에서 추가 noise를 넣지 않는다($z=0$).
 이 과정을 $t=T$부터 $t=1$까지 반복해 최종 표본을 얻는다.
@@ -595,7 +595,7 @@ KL divergence는 $q$를 기준으로 log 밀도 비율을 평균한 값이며, �
 일반적으로 순서를 바꾸면 값도 달라지므로 $q\|p$의 방향을 구분한다.
 
 이 상한을 forward와 reverse의 단계별 분포로 분해하면 다음 세 종류의 항이 나온다.[^ddpm]
-수식을 짧게 쓰기 위해 중간 단계의 posterior와 모델 분포 사이의 KL을 $K_t(x_t,x_0)$라 두자.
+수식을 짧게 쓰기 위해 중간 단계의 forward process posterior와 모델 분포 사이의 KL을 $K_t(x_t,x_0)$라 두자.
 
 $$
 \begin{aligned}
@@ -614,7 +614,7 @@ L_{\mathrm{VLB}}(x_0)={}&D_{\mathrm{KL}}\!\left(q(x_T\mid x_0)\,\|\,p(x_T)\right
 $$
 
 첫 항은 forward 끝의 분포와 생성 출발 분포의 차이다.
-중간 항은 원본을 알 때 계산할 수 있는 posterior와 원본 없이 작동하는 모델의 역방향 분포를 비교한다.
+중간 항은 원본을 알 때 계산할 수 있는 forward process posterior와 원본 없이 작동하는 모델의 역방향 분포를 비교한다.
 마지막 항은 $x_1$이 주어졌을 때 모델이 실제 $x_0$에 부여한 음의 log likelihood를 평균한 복원 손실이다.
 DDPM은 이 마지막 단계의 분포 $p_\theta(x_0\mid x_1)$을 평균이 $\mu_\theta(x_1,1)$인 Gaussian에서 만든다.
 원래 픽셀 값은 256개 정수 중 하나이므로, 정규화한 축에서 각 정수가 차지하는 구간에 대해 이 Gaussian을 적분한 값을 그 픽셀 값의 확률로 쓴다.[^ddpm]
@@ -632,14 +632,14 @@ $$
 
 이를 $q(x_{1:T}\mid x_0)$의 전이 곱에 넣으면 인접한 주변 분포 $q(x_t\mid x_0)$들이 서로 약분된다.
 마지막에 $q(x_T\mid x_0)$와 $q(x_1\mid x_0)$이 남으며, $q(x_1\mid x_0)$은 첫 전이와 상쇄된다.
-남은 posterior와 모델의 역방향 전이를 각각 짝지어 log 비율의 기댓값을 취하면 중간 KL들이 된다.
+남은 forward process posterior와 모델의 역방향 전이를 각각 짝지어 log 비율의 기댓값을 취하면 중간 KL들이 된다.
 끝에 남는 출발 분포 $p(x_T)$의 log 비율이 첫 KL이고, 모델의 $p_\theta(x_0\mid x_1)$이 복원 항이다.
 </Details>
 
 ### 2-6. KL에서 noise 오차로
 
 이제 중간 단계 하나를 자세히 보자.
-$t\geq2$에서 posterior의 분산은 $\tilde\beta_t I$다.
+$t\geq2$에서 forward process posterior의 분산은 $\tilde\beta_t I$다.
 모델의 분산은 학습하지 않고 $\sigma_t^2 I$로 고정하자.
 두 Gaussian 사이의 KL을 전개하면, 평균과 관련된 부분은 다음과 같다.
 
@@ -667,7 +667,7 @@ L_{t-1}={}&\mathbb{E}_{x_0,\epsilon}\!\Bigl[
 \end{aligned}
 $$
 
-즉 모델 분포를 posterior에 가깝게 만드는 문제를 **표준화한 누적 noise $\epsilon$과 신경망의 예측을 비교하는 문제**로 쓸 수 있다.
+즉 모델 분포를 forward process posterior에 가깝게 만드는 문제를 **표준화한 누적 noise $\epsilon$과 신경망의 예측을 비교하는 문제**로 쓸 수 있다.
 가중치는 $t$와 분산 선택에 따라 달라진다.
 
 DDPM은 각 단계의 이 가중치를 없앤 단순화된 목적을 쓴다.[^ddpm]
