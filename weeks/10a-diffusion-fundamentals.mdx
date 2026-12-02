@@ -7,18 +7,17 @@ order: 0
 import imageDiffusionProcess from "./assets/week10-image-diffusion-process.webp";
 import vaeBasic from "./assets/week10-vae-basic.png";
 import reversePosterior from "./assets/week10-reverse-posterior.png";
-import scoreField from "./assets/week10-score-field.png";
 
 Diffusion model은 무작위 noise에서 출발해 noise를 조금씩 걷어 내며 이미지를 만든다.[^survey]
 
-<Figure src={imageDiffusionProcess.src} alt="고양이 이미지에서 오른쪽으로 갈수록 noise가 많아진다. 위 화살표는 forward diffusion을, 아래의 반대 방향 화살표는 학습된 reverse denoising을 나타낸다." caption="위 화살표는 데이터에 noise를 추가하는 forward process, 아래 화살표는 noise에서 데이터를 생성하는 reverse process을 나타낸다." source="Dragweb, Image diffusion process" wide />
+<Figure src={imageDiffusionProcess.src} alt="고양이 이미지에서 오른쪽으로 갈수록 noise가 많아진다. 위 화살표는 forward diffusion을, 아래의 반대 방향 화살표는 학습된 reverse denoising을 나타낸다." caption="위 화살표는 데이터에 noise를 추가하는 forward process, 아래 화살표는 noise에서 데이터를 생성하는 reverse process를 나타낸다." source="Dragweb, Image diffusion process" wide />
 
 그림의 왼쪽 끝 $t=0$이 원본이고, 오른쪽 끝 $t=T$는 원본의 흔적이 거의 남지 않은 noise다.
 위쪽 forward 화살표에 붙은 sampled는 이 방향에 학습할 것이 없다는 뜻이다.
 Noise를 더하는 규칙이 미리 정해져 있어서, 그 규칙대로 noise를 뽑아 더하기만 하면 된다.
 아래쪽 reverse 화살표에 붙은 learned는 반대 방향의 한 단계를 신경망이 학습해서 수행한다는 뜻이다.
 
-Noise를 조금씩 더하는 forward process을 정해 두고 그 역방향을 신경망으로 학습한다는 틀은 Sohl-Dickstein 등이 제안했다.[^sohl]
+Noise를 조금씩 더하는 forward process를 정해 두고 그 역방향을 신경망으로 학습한다는 틀은 Sohl-Dickstein 등이 제안했다.[^sohl]
 비평형 열역학에서 가져온 것은 한 분포를 여러 단계에 걸쳐 천천히 다른 분포로 바꾼다는 생각이다.
 데이터 분포의 구조를 조금씩 무너뜨리면 마지막에는 Gaussian처럼 다루기 쉬운 분포가 남는다.
 여기에 확산 과정의 수학적 성질 하나가 더해진다.
@@ -52,9 +51,6 @@ $$
 예를 들어 두 단계의 경로는 확률의 곱셈법칙에 따라
 $q(x_1,x_2\mid x_0)=q(x_1\mid x_0)q(x_2\mid x_1,x_0)$다.
 Markov 성질 덕분에 마지막 항은 $x_0$를 빼고 $q(x_2\mid x_1)$로 쓸 수 있다.
-
-각 전이를 작은 Gaussian 변화로 정하면 복잡한 이미지 분포도 점차 다루기 쉬운 noise 분포로 옮길 수 있다.
-또 생성 과정을, 한 단계의 역방향 분포를 근사하는 문제들로 나눌 수 있다.
 
 각 단계의 조건부 분포는 다음과 같다.
 
@@ -478,7 +474,7 @@ $x_t$를 만들 때 우리가 직접 뽑아 넣은 값이라 이미 알고 있�
 <text x="70" y="180" text-anchor="middle" font-size="13" fill="#64748b">noise가 섞인 이미지</text><text x="530" y="102" text-anchor="middle" font-size="13" fill="#64748b">예측한 noise</text><text x="522" y="192" text-anchor="end" font-size="13" fill="#64748b">제곱 오차</text><text x="530" y="272" text-anchor="middle" font-size="13" fill="#64748b">직접 뽑은 정답</text><text x="298" y="275" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">U-Net</text>
 <path d="M14 298 H38" stroke="#0f172a" stroke-width="1.5"/><text x="44" y="302" font-size="13" fill="#64748b">이미지 특징의 흐름</text><path d="M170 298 H194" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="200" y="302" font-size="13" fill="#64748b">skip connection</text><path d="M312 298 H336" stroke="#2a78d6" stroke-width="1.5"/><text x="342" y="302" font-size="13" fill="#64748b">단계 t의 정보</text><path d="M438 298 H462" stroke="#eb6834" stroke-width="1.5"/><text x="468" y="302" font-size="13" fill="#64748b">학습할 때의 비교</text>
 </svg>
-<figcaption>DDPM의 noise 예측 신경망. 왼쪽의 noise가 섞인 이미지 xₜ가 U-Net을 지나 같은 크기의 noise 예측으로 나온다. 단계 t는 time embedding이라는 벡터로 바뀌어 모든 block에 전달된다. 학습할 때는 이 예측 노이즈를 직접 뽑아 둔 정답 ε과 제곱 오차로 학습한다. 칸 안의 해상도와 block 수는 예시다.</figcaption>
+<figcaption>DDPM의 noise 예측 신경망. 왼쪽의 noise가 섞인 이미지 xₜ가 U-Net을 지나 같은 크기의 noise 예측으로 나온다. 단계 t는 time embedding이라는 벡터로 바뀌어 모든 block에 전달된다. 학습할 때는 이 예측 noise를 직접 뽑아 둔 정답 ε과 제곱 오차로 학습한다. 칸 안의 해상도와 block 수는 예시다.</figcaption>
 </figure>
 
 DDPM은 이 신경망으로 U-Net을 썼다.
@@ -641,6 +637,9 @@ $$
 
 가중치를 없애면 각 단계가 손실에서 차지하는 비중이 달라진다.
 DDPM의 schedule에서는 noise가 아주 작은 단계의 비중이 줄어, 신경망이 noise가 큰 단계의 어려운 denoising에 더 집중한다.
+
+지금까지 본 모델에는 두 가지 한계가 남는다.
+조건 없이 데이터 분포 전체에서 표본을 뽑으므로 어떤 이미지를 만들지 지정할 수 없고, 표본 하나를 만드는 데 신경망을 여러 번 차례로 호출해야 한다.
 
 ### 2-6. Likelihood와 ELBO
 
@@ -930,240 +929,9 @@ $L_{\mathrm{simple}}$은 이 $-\operatorname{ELBO}(x_0)$에서 $L_T$를 빼고 �
 $L_0$에 해당하는 $t=1$도 같은 noise 예측 형태로 다룬다.
 그래서 $L_{\mathrm{simple}}$은 ELBO와 정확히 같은 값이 아니라, 단계별 비중을 바꾼 변형이다.
 
-## 3. 연속 시간의 diffusion
-
-DDPM과 별개로, noise를 더한 데이터의 score, 즉 log density의 gradient를 직접 학습하는 갈래가 있었다.
-Noise conditional score network(NCSN)는 크기가 다른 여러 Gaussian noise마다 score를 한 신경망으로 추정한다.[^ncsn]
-생성할 때는 큰 noise부터 작은 noise 순으로, score 방향으로 조금 움직이고 작은 noise를 더하는 Langevin dynamics 갱신을 반복한다.
-DDPM 원논문도 자신의 noise 예측 손실이 여러 noise 수준의 score 학습과 닮았다고 지적했다.[^ddpm]
-Score SDE는 두 갈래의 noise 추가를 각각 연속 시간 확률 미분방정식(stochastic differential equation, SDE)의 이산화로 보고 하나의 틀로 묶었다.[^score-sde]
-이 절은 DDPM 쪽에서 출발해 그 틀을 따라간다.
-
-### 3-1. 작은 전이에서 forward SDE로
-
-지금까지는 상태 값이 연속인 경우에도 시간은 $0,1,\ldots,T$의 단계로 나누었다.
-이제 시간도 $0\leq t\leq T$의 연속값으로 두고, 각 단계의 길이를 $\Delta t$로 줄여 보자.
-여기서 $T$는 연속 시간의 끝점이며, 앞에서 이산 단계의 개수를 뜻한 $T$와 역할이 다르다.
-이때 각 단계의 분산은 고정하지 않고, $\beta_{\mathrm{step}}=\beta(t)\Delta t$처럼 시간 간격에 비례해 줄인다.
-$\beta(t)$는 짧은 구간에 새로 더하는 독립 noise의 단위 시간당 분산을 정하는 양수 함수다.
-
-한 단계 식에 $\sqrt{1-\beta(t)\Delta t}\approx1-\frac12\beta(t)\Delta t$를 대입하고 현재 상태를 빼면, 작은 $\Delta t$에서 다음 근사를 얻는다.
-
-$$
-x_{t+\Delta t}-x_t\approx-\frac12\beta(t)x_t\Delta t +\sqrt{\beta(t)}\sqrt{\Delta t}\,\epsilon,
-$$
-
-여기서 $\epsilon\sim\mathcal{N}(0,I)$다.
-첫 항은 현재 상태를 0 쪽으로 당기는 예측 가능한 변화이고, 둘째 항은 매 시간 구간에 새로 생기는 무작위 변화다.
-독립된 작은 구간의 noise 분산은 구간 길이 $\Delta t$에 비례하므로 표준편차에는 $\sqrt{\Delta t}$가 붙는다.
-예를 들어 간격을 4분의 1로 줄이면 한 구간의 noise 표준편차는 절반이 된다.
-대신 같은 시간을 채우는 구간이 네 개로 늘어난다.
-각 구간의 noise 분산이 4분의 1이므로, 네 구간의 noise를 더한 분산은 원래 한 구간의 분산과 같다.
-
-이 극한을 SDE로 쓰면 다음과 같다.[^score-sde]
-
-$$
-dx=-\frac12\beta(t)x\,dt+\sqrt{\beta(t)}\,dw.
-$$
-
-$w$는 Brownian motion이며, 길이 $\Delta t$인 구간의 증가량은 평균 0, 공분산 $\Delta t I$인 Gaussian이다.
-$dw$는 일반적인 미분계수에 $dt$를 곱한 양이 아니라 이러한 무작위 증가량을 나타낸다.
-이 식은 각 표본 경로의 작은 변화에 대해 체계적인 **drift**와 무작위 **diffusion**을 함께 지정한다.
-이 SDE는 DDPM의 noise 추가에 대응하고, 입력의 분산이 1이면 분산을 1로 유지하므로 variance-preserving(VP) SDE라 부른다.
-NCSN의 noise 추가는 신호를 줄이지 않고 noise만 키우는 variance-exploding(VE) SDE에 대응한다.[^score-sde]
-
-연속 시간에도 원본이 주어지면 중간 경로를 거치지 않고 원하는 시점의 표본을 뽑을 수 있다.
-이산 시간의 누적 곱 $\bar\alpha_t$는 $\Delta t\to0$에서 다음 함수가 된다.
-
-$$
-\bar\alpha(t)=\exp\!\left(-\int_0^t\beta(s)\,ds\right).
-$$
-
-<Details summary="누적 곱이 지수 함수가 되는 과정">
-
-시간 $t=n\Delta t$까지의 각 단계에서 $\alpha_i=1-\beta(t_i)\Delta t$로 두고 양변에 log를 취한다.
-
-$$
-\begin{aligned}
-\log\bar\alpha_n
-&=\sum_{i=1}^{n}\log\!\left(1-\beta(t_i)\Delta t\right)\\
-&\approx-\sum_{i=1}^{n}\beta(t_i)\Delta t
-\longrightarrow-\int_0^t\beta(s)\,ds.
-\end{aligned}
-$$
-
-$\log(1-u)\approx-u$는 작은 $u$에 대한 근사다.
-마지막 단계는 작은 구간의 합을 적분으로 바꾼 것이다.
-양변에 지수 함수를 취하면 연속 시간의 $\bar\alpha(t)$가 된다.
-</Details>
-
-이산 시간의 $q(x_t\mid x_0)$에 있던 누적 곱과 분산도 각각 이 극한으로 바뀌므로, VP SDE의 조건부 분포는 다음과 같다.
-
-$$
-q_t(x_t\mid x_0)=\mathcal{N}\!\left(x_t;\sqrt{\bar\alpha(t)}x_0,\,[1-\bar\alpha(t)]I\right).
-$$
-
-따라서 $x_t=\sqrt{\bar\alpha(t)}x_0+\sqrt{1-\bar\alpha(t)}\epsilon$으로 학습 표본을 만들 수 있다.
-충분한 누적 noise를 사용해야 마지막 분포가 생성의 출발 분포로 정한 Gaussian에 가까워진다.
-예를 들어 $\beta(t)=b$로 일정하면 $\bar\alpha(t)=e^{-bt}$다.
-$bt$가 커질수록 원본의 계수 $\sqrt{\bar\alpha(t)}$는 작아지고 noise의 분산 $1-\bar\alpha(t)$는 1에 가까워진다.
-
-### 3-2. Score와 reverse SDE
-
-일반적으로 forward SDE를 $dx=f(x,t)dt+g(t)dw$라 쓰자.
-$f$는 drift, $g$는 시간에 따른 scalar noise 계수이며 $p_t(x)$는 가능한 원본 전체와 forward noise를 함께 고려한 시점 $t$의 marginal density다.
-$\nabla_x$는 $x$의 값 하나하나에 대한 편미분을 모은 벡터다.
-이를 거꾸로 진행하는 SDE는 다음과 같다.[^score-sde]
-
-$$
-dx=\bigl[f(x,t)-g(t)^2\nabla_x\log p_t(x)\bigr]dt+g(t)d\bar w.
-$$
-
-여기서 시간은 $T$에서 0으로 감소하므로 $dt$는 음수이고, $\bar w$는 역시간에서 정의되는 Brownian motion이다.
-실제 생성은 마지막 분포에서 새 표본을 뽑고, 역방향 분포를 따르는 표본 경로를 수치적으로 만든다.
-위 식은 noise 계수가 상태 $x$에 의존하지 않는 경우이며, 상태에 의존하면 추가 항이 필요하다.
-
-Forward process의 한 위치 $x_t$에는 서로 다른 원본에서 출발한 경로들이 모일 수 있다.
-정확하게 역방향 표본을 뽑으려면 어느 쪽에서 온 경로가 전체적으로 더 많은지 알아야 한다.
-그 정보는 현재 시점의 marginal 분포 $p_t$에 들어 있다.
-역방향 drift에 들어가는 양은 이 density에 log를 취한 뒤 위치로 미분한 score다.
-Reverse SDE는 시간 반전 정리에서 나온 결과이고, 여기서는 작은 역방향 단계에서 score가 나타나는 직관만 본다.
-
-<Details summary="작은 역방향 단계에서 score가 나타나는 직관">
-
-1차원에서 현재 값 $x_t=x$를 알고 한 걸음 전 $x_{t-h}=y$를 찾는다고 하자.
-Bayes 규칙에 따라 후보 $y$의 역방향 density는 그 후보가 직전에 등장할 density와, 후보에서 $x$로 이동할 forward transition density의 곱에 비례한다.
-짧은 구간의 forward 전이는 Euler 근사로 평균과 분산을 정한 Gaussian으로 나타낼 수 있다.
-$p(y\mid x)$는 $p(x_{t-h}=y\mid x_t=x)$를, $p(x\mid y)$는 그 반대 방향의 transition density를 줄여 쓴다.
-
-$$
-p(y\mid x)\propto p_{t-h}(y)\,p(x\mid y).
-$$
-
-$$
-p(x\mid y)\approx\mathcal{N}\!\bigl(x;\,y+f(y,t-h)h, g(t-h)^2h\bigr).
-$$
-
-$h$가 아주 작으면 후보 $y$는 보통 $x$ 근처에 있다.
-매끄러운 density와 계수를 가정하고 $y$가 $x$에서 얼마나 떨어졌는지만 일차까지 살펴보자.
-Forward drift만 거슬러 가면 한 걸음 전 위치는 대략 $x-f(x,t)h$다.
-여기에 이전 상태의 density를 곱하면 $p_{t-h}(y)$가 큰 후보 쪽으로 역방향 평균이 이동한다.
-$\log p_{t-h}(y)$를 $x$ 근처에서 일차 전개하면 log density의 변화량은 대략 $(y-x)\,\partial_x\log p_t(x)$다.
-
-Gaussian의 log density에 이 일차항을 더해 완전제곱으로 묶으면, $h$의 주요 항에서 역방향의 평균 변화는 다음과 같다.
-
-$$
-\mathbb{E}[y-x\mid x_t=x] \approx-f(x,t)h +g(t)^2h\nabla_x\log p_t(x).
-$$
-
-첫 항은 forward drift를 거슬러 가는 효과이고, 둘째 항은 이전 상태의 density가 높은 쪽으로 가중하는 효과다.
-역방향의 분산은 주요 항에서 $g(t)^2h$다.
-이는 매끄러운 density와 상태에 의존하지 않는 양의 $g(t)$를 가정한 작은 단계의 근사다.
-</Details>
-
-$\nabla_x\log p_t(x)$를 **score function**이라 한다.
-Score는 현재 위치 $x$에서 log density가 가장 빠르게 커지는 방향과 그 변화율을 나타내는 벡터다.
-예를 들어 $p_t(x)=\mathcal{N}(x;0,1)$인 1차원에서 score는 $-x$다.
-$\log p_t(x)=-x^2/2-\frac12\log(2\pi)$이므로 $x$에 대해 미분하면 $-x$가 된다.
-$x=2$이면 score가 $-2$이므로 더 높은 density가 있는 0 쪽을 가리킨다.
-
-<Figure src={scoreField.src} alt="두 봉우리를 가진 2차원 Gaussian 혼합 분포의 등고선과, 각 위치에서 더 높은 density 쪽을 향하는 score 벡터 화살표." caption="두 Gaussian을 섞은 2차원 분포의 score. 등고선은 같은 density의 위치를 잇고 화살표는 각 위치에서 log density가 가장 빨리 증가하는 방향을 보여 준다." source="Neuromatch Academy, Diffusion models" wide />
-
-VP SDE의 역방향 drift에 대입하면 다음과 같다.
-
-$$
-dx=\left[-\frac12\beta(t)x-\beta(t)\nabla_x\log p_t(x)\right]dt +\sqrt{\beta(t)}\,d\bar w.
-$$
-
-역시간 한 걸음의 길이를 $h>0$으로 놓고 $dt=-h$를 대입하면 score 항의 변화는 $+\beta(t)h\nabla_x\log p_t(x)$다.
-따라서 score는 역방향 갱신을 높은 density 쪽으로 이끄는 데 기여한다.
-
-실제 계산에서는 예를 들어 Euler 방식으로 현재 시점 $t$에서 $t-h$까지 한 번 이동할 수 있다.
-$s_\theta(x_t,t)$는 알 수 없는 marginal score를 대신하는 신경망의 예측이다.
-$z\sim\mathcal{N}(0,I)$를 새로 뽑으면 VP SDE의 근사 갱신은 다음과 같다.
-
-$$
-x_{t-h}\approx x_t+ \left[\frac12\beta(t)x_t+\beta(t)s_\theta(x_t,t)\right]h +\sqrt{\beta(t)h}\,z.
-$$
-
-이 식은 역시간의 $dt=-h$를 대입하고, 길이 $h$인 역시간 구간의 Brownian 증가량을 $\sqrt h\,z$로 표본 추출한 결과다.
-예를 들어 $\beta(t)=1$, $x_t=2$, score 예측이 $-2$, $h=0.1$이라면 무작위 항을 더하기 전 상태는 $2+(1-2)0.1=1.9$다.
-이때 score가 만든 변화는 $-0.2$이고, 나머지 drift가 만든 변화는 $+0.1$이다.
-실제 표본에는 별도의 $\sqrt{0.1}\,z$도 더한다.
-
-### 3-3. Noise 예측과 score 학습
-
-문제는 실제 데이터의 marginal density $p_t(x)$를 모르므로 score도 직접 계산할 수 없다는 점이다.
-대신 학습 이미지 $x_0$를 하나 뽑으면 조건부 Gaussian $q_t(x_t\mid x_0)$의 score는 계산할 수 있다.
-
-$$
-\begin{aligned}
-\nabla_{x_t}\log q_t(x_t\mid x_0)
-&=-\frac{x_t-\sqrt{\bar\alpha(t)}x_0}{1-\bar\alpha(t)}\\
-&=-\frac{\epsilon}{\sqrt{1-\bar\alpha(t)}}.
-\end{aligned}
-$$
-
-noise가 섞인 이미지 $x_t$와 시간 $t$를 입력받는 신경망 $s_\theta(x_t,t)$가 이 조건부 score를 예측하도록 제곱 오차를 줄인다.
-예를 들어 시간별 양의 가중치 $\lambda(t)$를 사용하는 목적은 다음과 같다.
-
-$$
-L_{\mathrm{score}}=\mathbb{E}_{t,x_0,x_t}\!\Bigl[ \lambda(t) \left\|s_\theta(x_t,t)-\nabla_{x_t}\log q_t(x_t\mid x_0)\right\|^2 \Bigr].
-$$
-
-여기서 $x_0$는 데이터에서, $x_t$는 그 원본의 조건부 분포에서 뽑는다.
-각 $x_t$에서 가능한 원본들에 대한 조건부 score를 $p(x_0\mid x_t)$로 가중한 평균은 marginal score $\nabla_{x_t}\log p_t(x_t)$와 같다.
-이 관계는 분포 자체의 성질이다.
-모델 용량과 최적화가 충분하다고 가정하면, 제곱 오차로 학습한 신경망은 이 평균에 근접한다.
-이 학습 방법을 denoising score matching이라 한다.[^dsm][^score-sde]
-
-Marginal density $p_t(x_t)=\int q_t(x_t\mid x_0)p_{\mathrm{data}}(x_0)\,dx_0$를 $x_t$로 미분하면 이 관계를 확인할 수 있다.
-미분과 적분의 교환이 가능한 조건에서 $\nabla_{x_t}q_t=q_t\nabla_{x_t}\log q_t$를 사용한다.
-
-$$
-\nabla_{x_t}p_t(x_t)=\int p_{\mathrm{data}}(x_0)\,
-\nabla_{x_t}q_t(x_t\mid x_0)\,dx_0.
-$$
-
-양변을 $p_t(x_t)$로 나누고 Bayes 규칙을 쓰면 다음과 같다.
-
-$$
-\begin{aligned}
-\nabla_{x_t}\log p_t(x_t)
-&=\int p(x_0\mid x_t)\,\nabla_{x_t}\log q_t(x_t\mid x_0)\,dx_0\\
-&=\mathbb{E}_{x_0\sim p(x_0\mid x_t)}
-\left[\nabla_{x_t}\log q_t(x_t\mid x_0)\right].
-\end{aligned}
-$$
-
-여기서 $p(x_0\mid x_t)=p_{\mathrm{data}}(x_0)q_t(x_t\mid x_0)/p_t(x_t)$는 같은 $x_t$를 만들 수 있는 원본들의 조건부 분포다.
-
-예를 들어 $x_0=-2$와 $x_0=2$가 같은 비율로 등장하고, 앞의 예시처럼 $\bar\alpha(t)=0.64$일 때 $x_t=0$을 보았다고 하자.
-두 원본의 조건부 score는 각각 $-1.6/0.36$과 $1.6/0.36$이고, 두 원본의 조건부 확률은 대칭이라 각각 $1/2$이다.
-따라서 이 위치에서 marginal score는 두 값의 평균인 0이다.
-이 예의 두 조건부 score를 $-a$, $a$라고 하고 신경망의 예측을 $s$라 하면 평균 제곱 오차는 $\frac12(s+a)^2+\frac12(s-a)^2=s^2+a^2$다.
-이 값은 $s=0$일 때 가장 작으며, 0은 두 score의 평균이다.
-
-위 관계를 이용하면 noise 예측 모델을 score 모델로 표현할 수 있다.
-
-$$
-s_\theta(x_t,t)=-\frac{\epsilon_\theta(x_t,t)}{\sqrt{1-\bar\alpha(t)}}.
-$$
-
-즉 DDPM의 noise 예측과 연속 시간의 score 예측은 같은 Gaussian perturbation에서 서로 연결된다.
-실제로 이 관계와 조건부 score를 위 손실에 대입하면 오차 항은 $\lambda(t)\|\epsilon-\epsilon_\theta(x_t,t)\|^2/[1-\bar\alpha(t)]$가 된다.
-$\lambda(t)=1-\bar\alpha(t)$를 선택하면 noise 오차의 가중치가 1이 되어 DDPM의 $L_{\mathrm{simple}}$과 같은 꼴이 된다.
-학습 후에는 $s_\theta$를 reverse SDE에 넣고, 유한한 시간 간격의 수치 계산을 반복해 noise에서 데이터를 생성한다.
-
-지금까지 본 모델에는 두 가지 한계가 남는다.
-조건 없이 데이터 분포 전체에서 표본을 뽑으므로 어떤 이미지를 만들지 지정할 수 없고, 표본 하나를 만드는 데 신경망을 여러 번 차례로 호출해야 한다.
-
 [^survey]: Yang, L., Zhang, Z., Song, Y., et al. (2024). Diffusion Models: A Comprehensive Survey of Methods and Applications. *ACM Computing Surveys*, 56(4), 105:1–105:39. [논문](https://arxiv.org/abs/2209.00796).
 [^sohl]: Sohl-Dickstein, J., Weiss, E. A., Maheswaranathan, N., & Ganguli, S. (2015). Deep Unsupervised Learning using Nonequilibrium Thermodynamics. *ICML*. [논문](https://arxiv.org/abs/1503.03585).
 [^luo]: Luo, C. (2022). Understanding Diffusion Models: A Unified Perspective. *arXiv*. [논문](https://arxiv.org/abs/2208.11970).
 [^ddpm]: Ho, J., Jain, A., & Abbeel, P. (2020). Denoising Diffusion Probabilistic Models. *NeurIPS*. [논문](https://arxiv.org/abs/2006.11239).
 [^vdm]: Kingma, D. P., Salimans, T., Poole, B., & Ho, J. (2021). Variational Diffusion Models. *NeurIPS*. [논문](https://arxiv.org/abs/2107.00630).
 [^reparam]: Kingma, D. P., & Welling, M. (2014). Auto-Encoding Variational Bayes. *ICLR*. [논문](https://arxiv.org/abs/1312.6114).
-[^ncsn]: Song, Y., & Ermon, S. (2019). Generative Modeling by Estimating Gradients of the Data Distribution. *NeurIPS*. [논문](https://arxiv.org/abs/1907.05600).
-[^score-sde]: Song, Y., Sohl-Dickstein, J., Kingma, D. P., et al. (2021). Score-Based Generative Modeling through Stochastic Differential Equations. *ICLR*. [논문](https://arxiv.org/abs/2011.13456).
-[^dsm]: Vincent, P. (2011). A Connection Between Score Matching and Denoising Autoencoders. *Neural Computation*, 23(7), 1661–1674. [DOI](https://doi.org/10.1162/neco_a_00142), [저자 공개본](https://www.iro.umontreal.ca/~vincentp/Publications/smdae_techreport.pdf).
