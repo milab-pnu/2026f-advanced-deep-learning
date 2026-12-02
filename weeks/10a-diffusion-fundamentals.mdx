@@ -343,17 +343,28 @@ $\tilde\mu_t$의 식에 $x_0$가 들어 있기 때문이다.
 학습할 때는 $x_0$를 알고 있으므로, posterior를 모델이 맞춰야 할 정답으로 쓸 수 있다.
 모델 $p_\theta(x_{t-1}\mid x_t)$는 $x_0$ 없이 $x_t$와 $t$만 보고, 이 정답에 가까운 분포를 내도록 학습한다.
 
+<Figure src={reversePosterior.src} alt="시간순으로 배열한 상태 사이에 아래쪽 검은 화살표가 오른쪽으로 향한다. 가운데의 현재 상태에서 한 단계 왼쪽으로 분홍색과 초록색 화살표가 나란히 향한다." caption="가운데 xₜ에서 왼쪽 xₜ₋₁로 가는 두 화살표를 비교해 보자. 분홍색 분포 q는 원본 x₀까지 알고 계산한 학습 기준이다. 초록색 분포 p는 현재 상태와 시간만 받은 모델의 예측이다. 학습은 초록색 분포를 분홍색 분포에 가깝게 만든다." source="Luo (2022), Figure 5" wide />
+
 모델이 정답을 매번 정확히 맞힐 수는 없다.
 같은 $x_t$가 여러 원본에서 나올 수 있고 원본마다 posterior가 다른데, 모델은 지금의 $x_t$가 어느 원본에서 왔는지 모르기 때문이다.
 대신 여러 원본으로 학습을 반복하면, 모델의 분포는 그 $x_t$를 만들 수 있는 원본들의 posterior를 평균한 분포에 가까워진다.
 이 평균한 분포가 원본을 모르는 역방향 분포 $q(x_{t-1}\mid x_t)$이고, 생성에 필요한 것이 바로 이 분포다.
+그림의 초록색 $p$는 이 분포를 근사하는 모델 $p_\theta$다.
 
 평균한 분포는 정확한 Gaussian이 아니어서, 모델의 Gaussian은 근사다.
 다만 한 단계에 더하는 noise가 작을수록 역방향 분포가 Gaussian에 가까워지므로, 단계를 잘게 나누면 이 근사의 오차도 줄어든다.[^sohl]
 
 ### 2-3. Posterior 평균에서 noise 예측으로
 
-원본에서 임의 단계로 이동하는 식을 $x_0$에 대해 정리한다.
+모델이 정해야 하는 것은 역방향 Gaussian의 평균이고, 그 정답은 posterior 평균 $\tilde\mu_t(x_t,x_0)$다.
+이 식에 들어가는 두 값 가운데 $x_t$는 모델도 입력으로 받는다.
+모델이 모르는 것은 $x_0$ 하나다.
+그런데 $x_t$는 $x_0$에 noise $\epsilon$을 섞어 만든 값이다.
+그래서 $x_t$를 아는 상태에서는 $x_0$를 아는 것과 $\epsilon$을 아는 것이 같은 정보다.
+모르는 부분을 $x_0$ 대신 $\epsilon$으로 바꿔 쓰면, 신경망이 할 일은 $x_t$에 섞인 noise를 맞히는 것이 된다.
+DDPM은 이 방식을 택했고, 단순화한 손실과 함께 쓸 때 표본 품질이 가장 좋았다고 보고했다.[^ddpm]
+
+먼저 원본에서 임의 단계로 이동하는 식을 $x_0$에 대해 정리한다.
 
 $$
 x_t=\sqrt{\bar\alpha_t}x_0+\sqrt{1-\bar\alpha_t}\epsilon.
@@ -424,23 +435,61 @@ $$
 \left(x_t-\frac{\beta_t}{\sqrt{1-\bar\alpha_t}}\epsilon_\theta(x_t,t)\right).
 $$
 
-이것이 역방향 Gaussian의 평균을 정하는 한 가지 **parameterization**이다.
-따라서 $\epsilon_\theta$의 파라미터 $\theta$를 학습하는 일은 위 평균을 통해 $p_\theta(x_{t-1}\mid x_t)$를 학습하는 일이다.
-같은 $x_t$를 만들 수 있는 원본과 noise 조합은 여럿이다.
-제곱 오차로 학습할 때 가장 좋은 예측은 그중 실제로 뽑혔던 noise를 알아맞히는 값이 아니라, $x_t$와 $t$를 고정했을 때 가능한 noise들의 조건부 평균이다.
-이 예측을 위 식에 넣으면 생성에 쓸 역방향 평균이 나온다.
+신경망이 하는 일은 $x_t$에 섞여 있는 noise를 맞히는 것 하나다.
+맞힌 noise를 위 식에 넣으면 역방향 Gaussian의 평균이 나온다.
+이렇게 평균을 noise 예측으로 나타내는 방식은 평균의 한 가지 **parameterization**이다.
 신경망이 평균이나 $x_0$를 직접 예측하게 할 수도 있다.
 
-이 신경망은 $x_t$와 같은 크기의 noise를 출력하며 원본 $x_0$는 입력받지 않는다.
-DDPM은 이미지에 U-Net을 썼고, 시간 단계 $t$를 embedding으로 바꾸어 신경망의 여러 블록에 전달했다.
-그래서 같은 신경망이 서로 다른 noise 수준을 구분할 수 있다.[^ddpm]
+이 신경망의 입력은 noise가 섞인 이미지 $x_t$와 단계 $t$이고, 출력은 $x_t$와 같은 크기의 noise 예측이다.
+원본 $x_0$는 입력받지 않는다.
 
-<Callout type="example">
-$\bar\alpha_t=0.64$, $x_t=1.9$이고 신경망이 $\epsilon_\theta=0.5$를 예측했다고 하자.
-원본의 추정값은 $\hat x_0=(1.9-0.6\times0.5)/0.8=2$다.
-생성 과정은 원본 추정값 $\hat x_0$를 바로 최종 결과로 쓰지 않는다.
-예측 noise를 위의 $\mu_\theta$에 넣어 한 단계 전 상태의 분포를 만든다.
-</Callout>
+<figure class="lecture-figure lecture-figure--wide">
+<svg viewBox="0 0 600 310" role="img" aria-label="왼쪽의 noisy 이미지 x_t가 U자 모양으로 배치된 다섯 개의 block을 지나 오른쪽의 noise 예측으로 나온다. 위쪽의 단계 t는 time embedding 상자를 거쳐 다섯 block 모두에 화살표로 전달된다. 같은 해상도의 block 사이에는 점선으로 skip connection이 이어진다." xmlns="http://www.w3.org/2000/svg" font-family="ui-sans-serif, system-ui, sans-serif">
+<defs><marker id="w10a-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0f172a"/></marker><marker id="w10a-arrow-t" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2a78d6"/></marker></defs>
+<path d="M196 130 H400" stroke="#94a3b8" stroke-dasharray="5 4" fill="none"/><path d="M251 180 H345" stroke="#94a3b8" stroke-dasharray="5 4" fill="none"/>
+<path d="M110 39 H148" stroke="#2a78d6" stroke-width="1.5" fill="none" marker-end="url(#w10a-arrow-t)"/><path d="M240 56 V80 M173 80 H423" stroke="#2a78d6" stroke-width="1.5" fill="none"/>
+<path d="M173 80 V118" stroke="#2a78d6" stroke-width="1.5" fill="none" marker-end="url(#w10a-arrow-t)"/>
+<path d="M228 80 V168" stroke="#2a78d6" stroke-width="1.5" fill="none" marker-end="url(#w10a-arrow-t)"/>
+<path d="M298 80 V218" stroke="#2a78d6" stroke-width="1.5" fill="none" marker-end="url(#w10a-arrow-t)"/>
+<path d="M368 80 V168" stroke="#2a78d6" stroke-width="1.5" fill="none" marker-end="url(#w10a-arrow-t)"/>
+<path d="M423 80 V118" stroke="#2a78d6" stroke-width="1.5" fill="none" marker-end="url(#w10a-arrow-t)"/>
+<path d="M110 136 H148" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10a-arrow)"/>
+<path d="M173 152 V186 H203" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10a-arrow)"/>
+<path d="M228 202 V236 H273" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10a-arrow)"/>
+<path d="M321 236 H368 V204" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10a-arrow)"/>
+<path d="M391 186 H423 V154" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10a-arrow)"/>
+<path d="M446 136 H488" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10a-arrow)"/>
+<rect x="30" y="22" width="80" height="34" rx="4" fill="#f8fafc" stroke="#0f172a"/><text x="70" y="44" text-anchor="middle" font-size="14" fill="#0f172a">단계 t</text>
+<rect x="150" y="22" width="180" height="34" rx="4" fill="#f8fafc" stroke="#0f172a"/><text x="240" y="44" text-anchor="middle" font-size="14" fill="#0f172a">time embedding</text>
+<rect x="30" y="112" width="80" height="48" rx="4" fill="#f8fafc" stroke="#0f172a"/><text x="70" y="141" text-anchor="middle" font-size="16" font-weight="700" fill="#0f172a">xₜ</text>
+<rect x="490" y="112" width="80" height="48" rx="4" fill="#f8fafc" stroke="#0f172a"/><text x="530" y="141" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a">ε<tspan dy="4" font-size="10">θ</tspan><tspan dy="-4">(xₜ, t)</tspan></text>
+<rect x="150" y="120" width="46" height="32" rx="4" fill="#f8fafc" stroke="#0f172a"/><text x="173" y="141" text-anchor="middle" font-size="13" fill="#0f172a">32×32</text>
+<rect x="205" y="170" width="46" height="32" rx="4" fill="#f8fafc" stroke="#0f172a"/><text x="228" y="191" text-anchor="middle" font-size="13" fill="#0f172a">16×16</text>
+<rect x="275" y="220" width="46" height="32" rx="4" fill="#f8fafc" stroke="#0f172a"/><text x="298" y="241" text-anchor="middle" font-size="13" fill="#0f172a">8×8</text>
+<rect x="345" y="170" width="46" height="32" rx="4" fill="#f8fafc" stroke="#0f172a"/><text x="368" y="191" text-anchor="middle" font-size="13" fill="#0f172a">16×16</text>
+<rect x="400" y="120" width="46" height="32" rx="4" fill="#f8fafc" stroke="#0f172a"/><text x="423" y="141" text-anchor="middle" font-size="13" fill="#0f172a">32×32</text>
+<text x="70" y="180" text-anchor="middle" font-size="13" fill="#64748b">noise가 섞인 이미지</text><text x="530" y="180" text-anchor="middle" font-size="13" fill="#64748b">예측한 noise</text><text x="298" y="275" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">U-Net</text>
+<path d="M62 298 H86" stroke="#0f172a" stroke-width="1.5"/><text x="92" y="302" font-size="13" fill="#64748b">이미지 특징의 흐름</text><path d="M252 298 H276" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="282" y="302" font-size="13" fill="#64748b">skip connection</text><path d="M432 298 H456" stroke="#2a78d6" stroke-width="1.5"/><text x="462" y="302" font-size="13" fill="#64748b">단계 t의 정보</text>
+</svg>
+<figcaption>DDPM의 noise 예측 신경망. 왼쪽의 noise가 섞인 이미지 xₜ가 U-Net을 지나 같은 크기의 noise 예측으로 나온다. 단계 t는 time embedding이라는 벡터로 바뀌어 모든 block에 전달된다. 칸 안의 해상도와 block 수는 예시다.</figcaption>
+</figure>
+
+DDPM은 이 신경망으로 U-Net을 썼다.[^ddpm]
+U-Net은 이미지의 해상도를 단계적으로 줄였다가 다시 키우는 convolution 신경망이다.
+해상도를 줄인 쪽에서는 이미지의 넓은 영역을 한꺼번에 본다.
+다시 키우는 쪽에서는 같은 해상도의 앞쪽 특징을 skip connection으로 넘겨받아 세부를 되살린다.
+입력과 출력의 크기가 같아서, 이미지의 값마다 noise를 하나씩 내야 하는 이 일에 맞는다.
+
+단계 $t$를 함께 넣는 이유는 신경망 하나를 모든 단계에 쓰기 때문이다.
+$t$가 작으면 거의 깨끗한 이미지에서 미세한 noise를 찾아야 하고, $t$가 크면 거의 noise뿐인 입력을 다뤄야 한다.
+그래서 신경망은 지금이 어느 단계인지 알아야 한다.
+$t$는 정수 하나라서 그대로 넣지 않고, 여러 주파수의 sine과 cosine 값으로 이루어진 벡터로 바꾼다.
+이 벡터가 time embedding이고, Transformer의 sinusoidal position embedding과 같은 방식이다.
+DDPM은 이 벡터를 U-Net의 각 residual block에 더한다.[^ddpm]
+
+이 신경망이 학습으로 맞히게 되는 값에는 짚어 둘 점이 있다.
+같은 $x_t$를 만들 수 있는 원본과 noise 조합은 여럿이다.
+제곱 오차로 학습할 때 가장 좋은 예측은 그중 실제로 뽑혔던 noise를 알아맞히는 값이 아니라, $x_t$와 $t$를 고정했을 때 가능한 noise들의 조건부 평균이다.
 
 ### 2-4. 학습과 표본 추출
 
@@ -568,10 +617,6 @@ $$
 DDPM은 이 마지막 단계의 분포 $p_\theta(x_0\mid x_1)$을 평균이 $\mu_\theta(x_1,1)$인 Gaussian에서 만든다.
 원래 픽셀 값은 256개 정수 중 하나이므로, 정규화한 축에서 각 정수가 차지하는 구간에 대해 이 Gaussian을 적분한 값을 그 픽셀 값의 확률로 쓴다.[^ddpm]
 Forward schedule과 출발 분포 $p(x_T)$를 고정하면 첫 항은 모델 파라미터 $\theta$에 의존하지 않는다.
-
-<Figure src={reversePosterior.src} alt="시간순으로 배열한 상태 사이에 아래쪽 검은 화살표가 오른쪽으로 향한다. 가운데의 현재 상태에서 한 단계 왼쪽으로 분홍색과 초록색 화살표가 나란히 향한다." caption="가운데 xₜ에서 왼쪽 xₜ₋₁로 가는 두 화살표를 비교해 보자. 분홍색 분포 q는 원본 x₀까지 알고 계산한 학습 기준이다. 초록색 분포 p는 현재 상태와 시간만 받은 모델의 예측이다. 두 분포 사이의 KL이 중간 단계의 손실이다." source="Luo (2022), Figure 5 · CC BY 4.0 · 가운데 세 시점만 발췌" wide />
-
-[그림 원문](https://arxiv.org/html/2208.11970v1) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
 <Details summary="단계별 KL이 나오는 이유">
 
