@@ -21,7 +21,7 @@ Noise를 조금씩 더하는 forward 과정을 정해 두고 그 역방향을 �
 비평형 열역학에서 가져온 것은 한 분포를 여러 단계에 걸쳐 천천히 다른 분포로 바꾼다는 생각이다.
 데이터 분포의 구조를 조금씩 무너뜨리면 마지막에는 Gaussian처럼 다루기 쉬운 분포가 남는다.
 여기에 확산 과정의 수학적 성질 하나가 더해진다.
-한 단계에 더하는 Gaussian noise가 충분히 작으면 그 단계를 거꾸로 가는 분포도 forward와 같은 꼴인 Gaussian이 된다.
+한 단계에 더하는 Gaussian noise가 충분히 작으면 그 단계를 거꾸로 가는 분포도 forward와 같은 꼴인 Gaussian에 가까워진다.
 그래서 복잡한 데이터 분포를 한 번에 모델링하지 않고, **신경망이 단계마다 Gaussian의 평균과 분산**만 정하면 된다.
 다만 이 계열의 모델이 고품질 표본을 만들 수 있는지는 한동안 확인되지 않았다.
 Denoising diffusion probabilistic model(DDPM)은 같은 틀에서 **신경망이 noise를 예측하게 하고 손실을 단순한 제곱 오차**로 정리해, 고품질 이미지를 생성할 수 있음을 보였다.[^ddpm]<Sidenote>더 관심이 있다면, 스탠퍼드의 [CME 296 Diffusion & Large Vision Models](https://cme296.stanford.edu/syllabus)를 권한다.</Sidenote>
@@ -40,12 +40,13 @@ Forward process는 $x_0$에 noise를 조금씩 더해 $x_1, x_2, \ldots, x_T$를
 이 과정은 **Markov chain**이다.
 즉 다음 상태의 분포는 이전 전체 경로가 아니라 현재 상태에만 의존한다.
 $q(x_t\mid x_0,\ldots,x_{t-1})=q(x_t\mid x_{t-1})$라는 뜻이다.
-여기서 $x_{1:T}$는 $x_1$부터 $x_T$까지의 전체 경로를 줄여 쓴 기호다.
 한 이미지에서 출발한 전체 경로의 조건부 분포는 각 단계의 전이를 곱해 표현한다.
 
 $$
 q(x_{1:T}\mid x_0)=\prod_{t=1}^{T}q(x_t\mid x_{t-1}).
 $$
+
+여기서 $x_{1:T}$는 $x_1$부터 $x_T$까지의 전체 경로를 줄여 쓴 기호다.
 
 예를 들어 두 단계의 경로는 확률의 곱셈법칙에 따라
 $q(x_1,x_2\mid x_0)=q(x_1\mid x_0)q(x_2\mid x_1,x_0)$다.
@@ -84,8 +85,8 @@ $$
 
 **즉 forward 전이는 기존 신호를 조금 줄이고 독립적인 Gaussian noise를 섞는다.**
 입력의 한 픽셀 값이 단위 분산을 갖고 새 noise와 독립이라면, 출력의 분산은 $(1-\beta_t)\times1+\beta_t\times1=1$이다.
-DDPM은 신호의 계수를 줄이고 noise를 더하면서도 이 분산이 유지되도록 계수를 정했다.
-**$\beta_t$ 값들의 순서를 noise schedule이라 한다.**
+Forward 전이의 두 계수 $\sqrt{1-\beta_t}$와 $\sqrt{\beta_t}$는 신호를 줄이고 noise를 더하면서도 이 분산이 유지되도록 맞춘 값이다.
+**$\beta_1$부터 $\beta_T$까지의 값을 정한 것을 noise schedule이라 한다.**
 기본 DDPM은 이 schedule을 미리 정하지만, diffusion model의 다른 설계에서는 schedule도 최적화할 수 있다.[^vdm]
 
 ### 1-2. 임의의 단계로 한 번에 이동
@@ -96,8 +97,8 @@ $\alpha_t=1-\beta_t$로 둔다.
 
 $$
 \begin{aligned}
-x_1=\sqrt{\alpha_1}\,x_0+\sqrt{1-\alpha_1}\,\epsilon_1,\
-x_2=\sqrt{\alpha_2}\,x_1+\sqrt{1-\alpha_2}\,\epsilon_2.
+x_1&=\sqrt{\alpha_1}\,x_0+\sqrt{1-\alpha_1}\,\epsilon_1,\\
+x_2&=\sqrt{\alpha_2}\,x_1+\sqrt{1-\alpha_2}\,\epsilon_2.
 \end{aligned}
 $$
 
@@ -150,7 +151,8 @@ Schedule은 서로 반대로 당기는 두 조건을 함께 만족해야 한다.
 - **마지막의 $\bar\alpha_T$는 0에 가까워야 한다.** 그래야 $x_T$에 원본의 흔적이 남지 않아, 생성을 표준 Gaussian에서 시작해도 된다.
 
 작은 걸음으로 신호를 끝까지 지워야 하므로 단계가 많이 필요하다.
-DDPM은 $T=1000$으로 두고 $\beta_t$를 $10^{-4}$에서 $0.02$까지 선형으로 키웠으며, 이 상수를 고른 이유로 위의 두 조건을 들었다.[^ddpm]
+DDPM은 앞선 연구와 신경망 호출 횟수를 맞추어 $T=1000$으로 두고, $\beta_t$를 $10^{-4}$에서 $0.02$까지 선형으로 키웠다.
+이 $\beta_t$ 값을 고른 이유로는 위의 두 조건을 들었다.[^ddpm]
 이 schedule의 $\beta_t$를 그대로 곱해 계산하면 $\bar\alpha_{1000}\approx4\times10^{-5}$이다.
 마지막 단계에서 원본의 계수 $\sqrt{\bar\alpha_T}$는 약 0.006이므로 $x_T$는 표준 Gaussian과 거의 구분되지 않는다.
 
@@ -171,7 +173,7 @@ DDPM은 픽셀 값을 $[-1,1]$로 정규화하므로 이웃한 두 정수 값의
 이때 생성된 $x_0$는 특정 학습 이미지의 원본을 복구한 결과라는 뜻이 아니다.
 Forward 식을 안다고 해서 주어진 $x_t$에 대응하는 이전 상태가 하나로 정해지지는 않는다.
 다른 이미지와 다른 noise 조합이 같은 $x_t$를 만들 수 있기 때문이다.
-필요한 것은 데이터 분포에 따른 조건부 분포다.
+필요한 것은 $x_t$가 주어졌을 때 한 단계 전 상태가 어디에 있을지 나타내는 분포 $q(x_{t-1}\mid x_t)$다.
 이 분포는 가능한 원본들을 모두 고려해야 하므로 일반적으로 직접 계산하기 어렵다.
 
 DDPM은 이 역방향 분포를 **신경망이 평균과 분산을 정하는 Gaussian** $p_\theta$로 근사한다.
