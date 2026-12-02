@@ -25,7 +25,7 @@ DDPM에서 데이터에 noise를 더할 때와 시간 방향이 반대다.
 신경망 $v_\theta$로 정의한 이런 ODE 생성 모델을 continuous normalizing flow라 부른다.
 예전에는 이 모델을 likelihood로 학습했는데, 학습 step마다 ODE를 수치적으로 풀어야 해서 비쌌다.[^flow]
 
-Flow matching은 velocity보다 경로를 먼저 정한다.[^flow]
+Flow matching은 velocity보다 경로를 먼저 정한다.
 Noise $z$ 하나와 데이터 $y$ 하나를 독립으로 뽑아 직선으로 잇자.
 
 $$
@@ -61,7 +61,7 @@ $$
 u_t(x)=\mathbb E\bigl[\,y-z\mid x_t=x\,\bigr].
 $$
 
-Lipman 등은 이렇게 조건부 velocity를 평균한 주변 velocity가 확률 경로 $p_t$를 정확히 만든다는 것을 보였다.[^flow]
+Lipman 등은 이렇게 조건부 velocity를 평균한 주변 velocity가 확률 경로 $p_t$를 정확히 만든다는 것을 보였다.
 즉 $z\sim\mathcal N(0,I)$에서 출발해 $dx/dt=u_t(x)$를 따라가면 시점마다 $x_t$의 분포가 $p_t$가 되고, $t=1$에서는 데이터 분포가 된다.
 
 문제는 $u_t(x)$를 계산할 수 없다는 점이다.
@@ -78,7 +78,7 @@ $$
 $$
 
 이를 conditional flow matching(CFM) 손실이라 한다.
-Lipman 등은 이 손실과 주변 velocity를 회귀하는 손실이 $\theta$와 무관한 상수만큼만 다르다는 것을 보였다.[^flow]
+Lipman 등은 이 손실과 주변 velocity를 회귀하는 손실이 $\theta$와 무관한 상수만큼만 다르다는 것을 보였다.
 두 손실은 gradient가 같으므로 최솟값을 주는 모델도 같고, 함수를 자유롭게 고를 수 있을 때 최적해는 주변 velocity $u_t$다.
 
 왜 같은 해를 얻을까?
@@ -378,7 +378,7 @@ DPM-Solver는 diffusion ODE에서 상태에 대한 선형 항은 정확히 풀�
 
 여기서부터는 다시 flow matching의 시간 표기로 돌아가 $t=0$을 noise, $t=1$을 데이터로 둔다.
 직선 경로는 한 가지 선택일 뿐이다.
-더 일반적으로 경로를 $x_t=a_ty+b_tz$로 두고, $a_0=0$, $b_0=1$, $a_1=1$, $b_1=0$이 되게 계수를 고를 수 있다.[^survey]
+더 일반적으로 경로를 $x_t=a_ty+b_tz$로 두고, $a_0=0$, $b_0=1$, $a_1=1$, $b_1=0$이 되게 계수를 고를 수 있다.
 조건부 velocity는 $\dot a_ty+\dot b_tz$가 되고, 주변 velocity는 그 조건부 기댓값이다.
 조건부 velocity를 회귀하면 주변 velocity를 배운다는 논리는 계수가 바뀌어도 성립하므로 같은 CFM 손실로 학습한다.
 직선 경로는 $a_t=t$, $b_t=1-t$인 경우다.
@@ -387,7 +387,7 @@ Diffusion의 forward 과정도 같은 꼴이다.
 DDPM의 $q(x_t\mid x_0)$는 데이터와 Gaussian noise를 $\sqrt{\bar\alpha}$와 $\sqrt{1-\bar\alpha}$로 섞으므로, 시간 방향만 뒤집으면 $a_t^2+b_t^2=1$을 만족하는 Gaussian 경로(VP 경로)다.
 단계 수가 유한한 DDPM에서 마지막 신호 계수가 양수이면 noise 쪽 끝점에도 데이터 성분이 남는다.
 이때 표준 Gaussian으로 생성을 시작하는 것은 근사다.
-Lipman 등은 데이터 한 점에 대한 diffusion 경로에서 flow matching의 조건부 velocity가 그 경로의 probability flow ODE velocity와 같음을 보였다.[^flow]
+Lipman 등은 데이터 한 점에 대한 diffusion 경로에서 flow matching의 조건부 velocity가 그 경로의 probability flow ODE velocity와 같음을 보였다.
 두 velocity를 데이터에 대해 평균해도 이 관계는 유지된다.
 따라서 VP 경로에서 정확한 주변 velocity를 배운 flow matching과 정확한 score를 쓰는 VP diffusion은 같은 ODE로 생성한다.
 Flow matching에서는 forward SDE를 먼저 정하지 않고 $a_t$와 $b_t$를 직접 지정해 경로를 설계한다.
@@ -437,7 +437,7 @@ Diffusion의 v-prediction은 VP 경로를 각도 $\phi$로 매개화해 $x=\cos\
 Noise와 데이터를 독립으로 짝짓고 출발 분포가 Gaussian이라고 하자.
 비교할 두 Gaussian 경로는 모두 중간 시점에서 신호·noise 계수가 양수이고, 신호 대 noise 비가 0에서 무한대까지 단조 증가한다고 하자.
 이때 한 경로는 다른 경로의 시간을 다시 매개화하고 상태의 배율을 바꾼 것이다.
-따라서 velocity field를 정확히 알고 ODE의 해가 유일하면, 같은 초기 noise에서 출발한 표본은 두 경로 모두에서 $t=1$에 같은 위치에 도착한다.[^survey]
+따라서 velocity field를 정확히 알고 ODE의 해가 유일하면, 같은 초기 noise에서 출발한 표본은 두 경로 모두에서 $t=1$에 같은 위치에 도착한다.
 실제 차이는 경로 자체보다 학습과 이산화에서 생긴다.
 
 첫째는 시간별 손실 가중치다.
@@ -456,11 +456,11 @@ Noise에 가까운 $t=0.1$에서는 가중치가 100이고, $t=0.5$에서는 4, 
 둘째는 학습할 때 시간을 뽑는 분포다.
 $t$를 밀도 $\pi(t)$로 뽑는 것은, 균일하게 뽑고 각 시간의 손실에 $\pi(t)$를 곱하는 것과 같다.
 그래서 시간 분포와 손실 가중치는 함께 학습이 어느 시간대를 중시할지를 정한다.
-SD3는 직선 경로에서 이 분포만 바꾸어도 결과가 달라진다는 것을 실험으로 보였다.[^sd3]
+SD3는 직선 경로에서 이 분포만 바꾸어도 결과가 달라진다는 것을 실험으로 보였다.
 
 <Details summary="SD3가 직선 경로의 중간 시점을 더 자주 학습하는 이유">
 
-SD3 저자들은 학습 설정 61가지를 비교했다.[^sd3]
+SD3 저자들은 학습 설정 61가지를 비교했다.
 Noise 예측과 v-prediction에 여러 noise schedule을 조합한 것, 직선 경로에 여러 시간 샘플링 분포를 조합한 것 등을 같은 신경망 구조와 데이터(ImageNet, CC12M)로 학습했다.
 그리고 여러 sampler 설정에서 FID(Fréchet inception distance, 낮을수록 좋음)와 CLIP score로 순위를 매겨 평균했다.
 CLIP score는 생성 이미지와 prompt를 CLIP으로 임베딩해 cosine 유사도로 비교한 값으로, 높을수록 prompt를 잘 따른다.
@@ -511,7 +511,7 @@ $\hat z=x_t-t\,\hat v$를 넣으면 $x_s=x_t+h\,\hat v$로, Euler 갱신과 같�
 
 DDIM은 앞에서 본 $(\bar x,\sigma)$ 좌표에서 움직이므로 경로의 배율을 바꿔도 갱신이 같고, 어느 시점들에 step을 두느냐가 오차를 정한다.
 이 조건에서 diffusion의 결정론적 sampler와 flow matching은 같은 끝점 대응을 표현할 수 있다.
-유한한 모델을 학습하고 정해진 횟수만 호출할 때는 예측 대상, 손실 가중치, 시간을 뽑는 분포, solver가 방문하는 시점이 결과를 바꾼다.[^dfm]
+유한한 모델을 학습하고 정해진 횟수만 호출할 때는 예측 대상, 손실 가중치, 시간을 뽑는 분포, solver가 방문하는 시점이 결과를 바꾼다.
 
 [^survey]: Lipman, Y., Havasi, M., Holderrieth, P., et al. (2024). Flow Matching Guide and Code. *arXiv*. [논문](https://arxiv.org/abs/2412.06264).
 [^ddim]: Song, J., Meng, C., & Ermon, S. (2021). Denoising Diffusion Implicit Models. *ICLR*. [논문](https://arxiv.org/abs/2010.02502).
