@@ -104,11 +104,11 @@ $$
 
 ### 1-3. Classifier(-based) guidance
 
-조건 $c$에 맞는 표본을 만들려면 조건부 분포 $p(x_t\mid c)$의 score가 필요하다.
-Bayes 규칙으로 $p(x_t\mid c)\propto p(x_t)\,p(c\mid x_t)$이므로, log를 취해 미분하면 score가 두 항으로 나뉜다.
+조건 $c$에 맞는 표본을 만들려면 조건부 분포 $p_t(x_t\mid c)$의 score가 필요하다.
+Bayes 규칙으로 $p_t(x_t\mid c)\propto p_t(x_t)\,p_t(c\mid x_t)$이므로, log를 취해 미분하면 score가 두 항으로 나뉜다.
 
 $$
-\nabla_{x_t}\log p(x_t\mid c)=\nabla_{x_t}\log p(x_t)+\nabla_{x_t}\log p(c\mid x_t).
+\nabla_{x_t}\log p_t(x_t\mid c)=\nabla_{x_t}\log p_t(x_t)+\nabla_{x_t}\log p_t(c\mid x_t).
 $$
 
 첫 항은 조건 없는 모델의 score다.
@@ -116,7 +116,7 @@ $$
 Classifier guidance는 따로 학습한 classifier의 gradient를 scale $s$만큼 키워서 더한다.[^classifier-guidance]
 
 $$
-\nabla_{x_t}\log p(x_t)+s\,\nabla_{x_t}\log p(c\mid x_t).
+\nabla_{x_t}\log p_t(x_t)+s\,\nabla_{x_t}\log p_t(c\mid x_t).
 $$
 
 예를 들어 조건이 ‘개’라면, classifier는 현재 noisy 이미지가 개일 확률을 높이는 방향을 알려 주고, 각 단계의 denoising이 그 방향으로 조금 더 밀린다.
@@ -151,11 +151,11 @@ $s$가 1보다 크면 CFG는 조건부 예측이 조건 없는 예측에서 벗�
 앞의 식에서 조건부 score와 조건 없는 score의 차가 classifier의 gradient이고, 두 score는 각각의 noise 예측으로 추정되기 때문이다.
 
 $$
-\nabla_{x_t}\log p(c\mid x_t)\approx-\frac{\epsilon_c-\epsilon_u}{\sqrt{1-\bar\alpha_t}}.
+\nabla_{x_t}\log p_t(c\mid x_t)\approx-\frac{\epsilon_c-\epsilon_u}{\sqrt{1-\bar\alpha_t}}.
 $$
 
 따라서 CFG는 따로 학습한 classifier 대신, 두 예측의 차로 만든 암묵적 classifier의 gradient를 $s$배로 키워 더하는 guidance로 볼 수 있다.
-두 score가 정확하다고 가정하면, 한 시점 $t$에서 결합된 score는 $p_t(x)\,p(c\mid x_t=x)^s$에 비례하는 density의 log gradient다.
+두 score가 정확하다고 가정하면, 한 시점 $t$에서 결합된 score는 $p_t(x_t)\,p_t(c\mid x_t)^s$에 비례하는 density의 log gradient다.
 학습된 두 예측에는 오차가 있고, 정확한 score를 써도 이 식만으로 마지막에 얻는 표본의 분포까지 정해지지는 않는다.[^cfg-sampler]
 
 Scale을 높이면 조건이 더 강하게 반영된다.
@@ -170,6 +170,10 @@ CFG는 단계마다 예측을 두 번 구하므로 계산 비용이 늘어난다
 이 예측은 진짜 조건 없는 예측과 다르다.
 
 ## 2. Noise schedule과 sampler
+
+Noise를 다루는 선택은 두 군데에 있다.
+학습할 때는 단계마다 noise를 얼마나 섞을지를 noise schedule이 정한다.
+생성할 때는 noise에서 데이터까지 몇 걸음에 어떻게 돌아올지를 sampler가 정한다.
 
 ### 2-1. 학습에서의 noise 수준
 
@@ -192,28 +196,9 @@ Improved DDPM은 32×32, 64×64 같은 낮은 해상도에서 이 선형 schedul
 선형 schedule에서는 절반 지점인 $t=500$에서 $\bar\alpha_t$가 이미 0.08 아래로 내려가고, $t=750$부터는 원본 신호가 거의 남지 않는다.
 Cosine schedule은 같은 지점에서 0.49와 0.14가 남아, 뒤쪽 단계에서도 신호가 조금씩 줄어든다.
 
-### 2-2. 생성에서의 단계와 갱신식
+### 2-2. Forward SDE
 
-Sampler는 현재 상태와 모델 예측을 이용해 다음 상태를 계산한다.
-Sampler를 쓰려면 생성할 때 방문할 시간 단계도 정해야 한다.
-일부 도구는 이 시간표와 갱신 알고리즘을 묶어 scheduler라고 부른다.<Sidenote>Hugging Face의 Diffusers가 그런 도구다. Diffusers의 pipeline은 denoiser와 scheduler 등을 묶어 생성 과정을 한 번에 실행한다. Stable Diffusion pipeline에서 방문할 단계 수는 `num_inference_steps`로, CFG의 scale은 `guidance_scale`로 정한다. 이 `guidance_scale`은 이 노트의 $s$와 같은 정의여서, 1보다 클 때만 CFG가 적용된다.[^diffusers]</Sidenote>
-예를 들어 1,000개 noise 수준에서 학습한 모델에 대해, 그중 50개만 방문할 시간표와 그 사이를 이동할 갱신식을 선택할 수 있다.
-
-다음 표는 ‘개’ 조건으로 생성할 때 **생성의 한 단계**에서 각 부분이 맡는 역할을 보여 준다.
-학습된 denoiser의 가중치는 이 과정에서 바뀌지 않는다.
-현재 시간 $t$에서 noise가 더 적은 다음 선택 단계 $r$로 이동한다고 하자.
-
-| 순서 | 입력과 계산 | 결과 |
-|---|---|---|
-| 모델 예측 | 같은 $x_t$와 $t$를 조건 없이, 또 ‘개’ 조건과 함께 전달 | $\epsilon_u$, $\epsilon_c$ |
-| Guidance | 두 예측의 차이에 scale을 적용 | $\epsilon_{\mathrm{cfg}}$ |
-| Sampler | 현재 상태와 결합된 예측을 선택한 갱신식에 넣음 | 다음 상태 $x_r$ |
-| 반복 | 다음 상태를 새 입력으로 사용 | 마지막 단계까지 갱신 |
-
-같은 noise 예측을 입력으로 쓰는 sampler끼리는 학습된 모델을 유지한 채 갱신 방법과 단계 수를 바꿔 비교할 수 있다.
-
-### 2-3. Forward SDE
-
+이제 생성 쪽을 본다.
 DDPM은 학습에 쓴 단계를 생성에서도 하나씩 모두 밟는다.
 단계 수를 바꾸려면 단계라는 것부터 다시 볼 필요가 있다.
 단계를 한없이 잘게 나누면 noise를 더하는 과정이 끊김 없는 시간의 흐름이 된다.
@@ -247,7 +232,7 @@ SDE를 따르는 값의 density $p_t(x)$가 시간에 따라 어떻게 변하는
 무작위 항만 있는 $dx=\sigma\,dw$에서는 그 PDE가 $D=\sigma^2/2$인 열 방정식이다.
 </Details>
 
-DDPM은 상태 값이 연속이어도 시간은 $0,1,\ldots,T$의 단계로 나눈다.
+DDPM에서 상태 값은 연속이지만 시간은 $0,1,\ldots,T$의 단계다.
 이제 시간도 $0\leq t\leq T$의 연속값으로 두고, 각 단계의 길이를 $\Delta t$로 줄여 보자.
 여기서 $T$는 연속 시간의 끝점이며, DDPM에서 이산 단계의 개수를 뜻한 $T$와 역할이 다르다.
 이때 각 단계의 분산은 고정하지 않고, $\beta_{\mathrm{step}}=\beta(t)\Delta t$처럼 시간 간격에 비례해 줄인다.
@@ -290,9 +275,10 @@ $$
 q_t(x_t\mid x_0)=\mathcal{N}\!\left(x_t;\sqrt{\bar\alpha(t)}x_0,\,[1-\bar\alpha(t)]I\right).
 $$
 
-따라서 $x_t=\sqrt{\bar\alpha(t)}x_0+\sqrt{1-\bar\alpha(t)}\epsilon$으로 학습 표본을 만들 수 있다.
+이산 시간과 같은 꼴이고 $\bar\alpha_t$ 자리에 $\bar\alpha(t)$가 들어갔을 뿐이다.
+그래서 noise 예측과 score의 관계도 연속 시간에서 그대로 성립한다.
 
-### 2-4. Reverse SDE와 sampler
+### 2-3. Reverse SDE와 sampler
 
 Forward SDE를 거꾸로 따라가면 noise에서 데이터로 가는 생성이 된다.
 거꾸로 가는 식에는 forward에 없던 score가 들어간다.
@@ -306,7 +292,7 @@ dx=\bigl[f(x,t)-g(t)^2\nabla_x\log p_t(x)\bigr]dt+g(t)d\bar w.
 $$
 
 여기서 시간은 $T$에서 0으로 감소하므로 $dt$는 음수이고, $\bar w$는 역시간에서 정의되는 Brownian motion이다.
-실제 생성은 마지막 분포에서 새 표본을 뽑고, 역방향 분포를 따르는 표본 경로를 수치적으로 만든다.
+실제 생성은 출발 분포인 표준 Gaussian에서 새 표본을 뽑고, 이 식을 따르는 표본 경로를 수치적으로 만든다.
 위 식은 noise 계수가 상태 $x$에 의존하지 않는 경우이며, 상태에 의존하면 추가 항이 필요하다.
 
 Score가 들어가는 이유는 다음과 같다.
@@ -315,7 +301,13 @@ Forward process의 한 위치 $x_t$에는 서로 다른 원본에서 출발한 �
 그 정보는 현재 시점의 marginal 분포 $p_t$에 들어 있고, score가 그것을 방향으로 알려 준다.
 Reverse SDE의 식 자체는 시간 반전 정리에서 나온 결과다.
 
-VP SDE의 역방향 drift에 대입하면 다음과 같다.
+Score를 직접 학습하는 접근은 DDPM과 별개의 갈래로 먼저 있었다.
+Noise conditional score network(NCSN)는 여러 noise 수준의 score를 한 신경망으로 추정하고, score 방향으로 조금씩 움직이는 Langevin dynamics로 생성한다.[^ncsn]
+Score SDE는 두 갈래를 하나의 틀로 묶었다.
+DDPM의 noise 추가는 VP SDE의 이산화이고, NCSN의 noise 추가는 신호를 줄이지 않고 noise만 키우는 variance-exploding(VE) SDE의 이산화다.
+두 경우 모두 생성은 score를 넣은 위의 reverse SDE를 푸는 일이다.
+
+DDPM에 해당하는 VP SDE를 이 식에 대입하면 다음과 같다.
 
 $$
 dx=\left[-\frac12\beta(t)x-\beta(t)\nabla_x\log p_t(x)\right]dt +\sqrt{\beta(t)}\,d\bar w.
@@ -337,18 +329,36 @@ $$
 이때 score가 만든 변화는 $-0.2$이고, 나머지 drift가 만든 변화는 $+0.1$이다.
 실제 표본에는 별도의 $\sqrt{0.1}\,z$도 더한다.
 
-Sampler는 이 reverse SDE를 유한한 걸음으로 푸는 방법이다.
+이렇게 현재 상태와 모델 예측으로 다음 상태를 계산하는 규칙을 sampler라 한다.
+Sampler는 reverse SDE를 유한한 걸음으로 푸는 방법이다.
 걸음의 길이 $h$는 푸는 쪽이 정하므로, 학습할 때의 단계 수와 무관하게 걸음 수를 고를 수 있다.
 걸음을 크게 잡으면 신경망을 덜 호출해 빠르지만, 한 걸음의 근사 오차가 커진다.
 DDPM의 역방향 갱신은 reverse SDE를 학습 때의 단계 간격으로 푸는 한 가지 방법에 해당한다.
 
-Score를 직접 학습하는 접근은 DDPM과 별개의 갈래로 먼저 있었다.
-Noise conditional score network(NCSN)는 여러 noise 수준의 score를 한 신경망으로 추정하고, score 방향으로 조금씩 움직이는 Langevin dynamics로 생성한다.[^ncsn]
-Score SDE는 두 갈래를 하나의 틀로 묶었다.
-DDPM의 noise 추가는 VP SDE의 이산화이고, NCSN의 noise 추가는 신호를 줄이지 않고 noise만 키우는 variance-exploding(VE) SDE의 이산화다.
-두 경우 모두 생성은 score를 넣은 reverse SDE를 푸는 일이다.
+### 2-4. 생성의 한 단계
+
+실제로 sampler를 쓰려면 두 가지를 정한다.
+생성할 때 방문할 시점들과, 한 시점에서 다음 시점으로 가는 갱신식이다.
+일부 도구는 이 시간표와 갱신 알고리즘을 묶어 scheduler라고 부른다.<Sidenote>Hugging Face의 Diffusers가 그런 도구다. Diffusers의 pipeline은 denoiser와 scheduler 등을 묶어 생성 과정을 한 번에 실행한다. Stable Diffusion pipeline에서 방문할 단계 수는 `num_inference_steps`로, CFG의 scale은 `guidance_scale`로 정한다. 이 `guidance_scale`은 이 노트의 $s$와 같은 정의여서, 1보다 클 때만 CFG가 적용된다.[^diffusers]</Sidenote>
+예를 들어 1,000개 noise 수준에서 학습한 모델에 대해, 그중 50개만 방문할 시간표와 그 사이를 이동할 갱신식을 선택할 수 있다.
+
+다음 표는 ‘개’ 조건으로 생성할 때 **생성의 한 단계**에서 각 부분이 맡는 역할을 보여 준다.
+학습된 denoiser의 가중치는 이 과정에서 바뀌지 않는다.
+현재 시간 $t$에서 noise가 더 적은 다음 선택 단계 $r$로 이동한다고 하자.
+
+| 순서 | 입력과 계산 | 결과 |
+|---|---|---|
+| 모델 예측 | 같은 $x_t$와 $t$를 조건 없이, 또 ‘개’ 조건과 함께 전달 | $\epsilon_u$, $\epsilon_c$ |
+| Guidance | 두 예측의 차이에 scale을 적용 | $\epsilon_{\mathrm{cfg}}$ |
+| Sampler | 현재 상태와 결합된 예측을 선택한 갱신식에 넣음 | 다음 상태 $x_r$ |
+| 반복 | 다음 상태를 새 입력으로 사용 | 마지막 단계까지 갱신 |
+
+같은 noise 예측을 입력으로 쓰는 sampler끼리는 학습된 모델을 유지한 채 갱신 방법과 단계 수를 바꿔 비교할 수 있다.
 
 ### 2-5. DDIM의 단계 건너뛰기
+
+Reverse SDE를 큰 걸음으로 풀면 단계 수는 줄지만 한 걸음의 오차가 커진다.
+DDIM은 적은 단계에서도 품질이 덜 떨어지는 sampler이고, SDE와는 다른 길로 유도되었다.
 
 DDPM의 기본 역방향 갱신은 먼저 다음 상태의 평균을 예측한다.
 그리고 정해진 분산의 noise를 더해 다음 상태를 뽑는다.
