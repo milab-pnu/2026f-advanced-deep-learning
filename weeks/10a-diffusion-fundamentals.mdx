@@ -22,9 +22,9 @@ Noise를 조금씩 더하는 forward 과정을 정해 두고 그 역방향을 �
 데이터 분포의 구조를 조금씩 무너뜨리면 마지막에는 Gaussian처럼 다루기 쉬운 분포가 남는다.
 여기에 확산 과정의 수학적 성질 하나가 더해진다.
 한 단계에 더하는 Gaussian noise가 충분히 작으면 그 단계를 거꾸로 가는 분포도 forward와 같은 꼴인 Gaussian이 된다.
-그래서 복잡한 데이터 분포를 한 번에 모델링하지 않고, 신경망이 단계마다 Gaussian의 평균과 분산만 정하면 된다.
+그래서 복잡한 데이터 분포를 한 번에 모델링하지 않고, **신경망이 단계마다 Gaussian의 평균과 분산**만 정하면 된다.
 다만 이 계열의 모델이 고품질 표본을 만들 수 있는지는 한동안 확인되지 않았다.
-Denoising diffusion probabilistic model(DDPM)은 같은 틀에서 신경망이 noise를 예측하게 하고 손실을 단순한 제곱 오차로 정리해, 고품질 이미지를 생성할 수 있음을 보였다.[^ddpm]
+Denoising diffusion probabilistic model(DDPM)은 같은 틀에서 **신경망이 noise를 예측하게 하고 손실을 단순한 제곱 오차**로 정리해, 고품질 이미지를 생성할 수 있음을 보였다.[^ddpm]<Sidenote>더 관심이 있다면, 스탠퍼드의 [CME 296 Diffusion & Large Vision Models](https://cme296.stanford.edu/syllabus)를 권한다.</Sidenote>
 
 ## 1. Forward process
 
@@ -63,11 +63,10 @@ $$
 $\mathcal{N}(x;\mu,\Sigma)$는 평균 $\mu$와 공분산 $\Sigma$를 가진 Gaussian 분포에서 $x$의 확률 밀도를 뜻한다.
 연속값의 확률 밀도는 어느 값 근처에 표본이 얼마나 모이는지를 나타낸다.
 $I$는 단위행렬이다.
-공분산이 $\beta_t I$인 Gaussian에서는 각 픽셀에 더하는 noise가 서로 독립이고 분산은 모두 $\beta_t$다.
-두 픽셀만 그려 보면 [스탠퍼드 CME 296의 동심원 그림](https://cme296.stanford.edu/slides/spring26-cme296-lecture1.pdf#page=44)처럼 평균에서 같은 거리만큼 떨어진 점들은 어느 방향에 있든 확률 밀도가 같다.
-$\beta_t$는 단계 $t$에서 더하는 noise의 분산이며, 보통 0과 1 사이의 작은 값으로 정한다.
+**공분산이 $\beta_t I$인 Gaussian에서는 각 픽셀에 더하는 noise가 서로 독립이고 분산은 모두 $\beta_t$다.**
+즉, $\beta_t$는 단계 $t$에서 더하는 noise의 분산을 의미한다.
 
-이제 이 분포에서 다음 상태 하나를 뽑아 보자.
+이제 이 분포에서 다음 상태 $x_t$ 하나를 뽑아 보자.
 평균이 $\mu$, 표준편차가 $\sigma$인 Gaussian 표본은 표준 Gaussian에서 뽑은 $\epsilon$을 이용해 $\mu+\sigma\epsilon$으로 만들 수 있다.[^reparam]
 예를 들어 평균이 3이고 분산이 4라면 표준편차는 2다.
 $\epsilon=0.5$를 뽑았을 때 얻는 값은 $3+2\times0.5=4$다.
@@ -83,62 +82,85 @@ $$
 여기서 $\epsilon_t$는 **한 단계에서 새로 뽑은 표준 noise**이고, 실제로 더하는 noise는 $\sqrt{\beta_t}\epsilon_t$다.
 전체 forward 경로를 만들 때는 이전 상태와 독립인 새 $\epsilon_t$를 각 단계에서 뽑는다.
 
-즉 forward 전이는 기존 신호를 조금 줄이고 독립적인 Gaussian noise를 섞는다.
+**즉 forward 전이는 기존 신호를 조금 줄이고 독립적인 Gaussian noise를 섞는다.**
 입력의 한 픽셀 값이 단위 분산을 갖고 새 noise와 독립이라면, 출력의 분산은 $(1-\beta_t)\times1+\beta_t\times1=1$이다.
 DDPM은 신호의 계수를 줄이고 noise를 더하면서도 이 분산이 유지되도록 계수를 정했다.
-$\beta_t$ 값들의 순서를 noise schedule이라 한다.
+**$\beta_t$ 값들의 순서를 noise schedule이라 한다.**
 기본 DDPM은 이 schedule을 미리 정하지만, diffusion model의 다른 설계에서는 schedule도 최적화할 수 있다.[^vdm]
-원래 DDPM의 실험에서는 $\beta_t$를 단계에 따라 선형으로 증가시켰다.[^ddpm]
-
-<Callout type="example">
-1차원 값 $x_{t-1}=2$, $\beta_t=0.04$이고 이번에 뽑은 $\epsilon_t=0.5$라고 하자.
-그러면 $x_t=\sqrt{0.96}\times2+\sqrt{0.04}\times0.5\approx2.06$이다.
-기존 값은 신호 계수를 곱하면서 2에서 약 1.96으로 줄었다.
-이번에 더한 noise가 $+0.10$으로 감소분보다 커서 최종 값은 2보다 커졌다.
-</Callout>
-
-원래 데이터의 영향이 충분히 작아지도록 schedule과 단계 수를 정하면 최종 분포는 표준 Gaussian에 가까워진다.
 
 ### 1-2. 임의의 단계로 한 번에 이동
 
 매번 $x_1$부터 순서대로 만들면 학습 비용이 커진다.
-그런데 각 forward 전이는 선형 Gaussian이고 매 단계의 noise는 독립이므로, 원본 $x_0$에서 임의의 $x_t$를 직접 뽑을 수 있다.
-$\alpha_t=1-\beta_t$이고, $\bar\alpha_t=\prod_{s=1}^{t}\alpha_s$라 정의하면 다음과 같다.
+원본 $x_0$에서 $x_t$로 바로 갈 수 있는지 보기 위해, 한 단계 식을 두 번 이어서 전개해 보자.
+$\alpha_t=1-\beta_t$로 둔다.
 
 $$
-q(x_t\mid x_0)=\mathcal{N}\bigl(x_t;\sqrt{\bar\alpha_t}x_0,(1-\bar\alpha_t)I\bigr).
+\begin{aligned}
+x_1=\sqrt{\alpha_1}\,x_0+\sqrt{1-\alpha_1}\,\epsilon_1,\
+x_2=\sqrt{\alpha_2}\,x_1+\sqrt{1-\alpha_2}\,\epsilon_2.
+\end{aligned}
 $$
+
+첫째 식의 $x_1$을 둘째 식에 대입하면 $x_2$가 원본 $x_0$와 두 noise만으로 표현된다.
+
+$$
+x_2=\sqrt{\alpha_2\alpha_1}\,x_0+\sqrt{\alpha_2(1-\alpha_1)}\,\epsilon_1+\sqrt{1-\alpha_2}\,\epsilon_2.
+$$
+
+원본의 계수는 두 단계의 계수를 곱한 $\sqrt{\alpha_1\alpha_2}$이고, 뒤의 두 항은 서로 독립인 Gaussian noise다.
+독립인 Gaussian noise 둘을 더한 결과도 Gaussian이며, 분산은 두 분산의 합이다.
+
+$$
+\alpha_2(1-\alpha_1)+(1-\alpha_2)=1-\alpha_1\alpha_2.
+$$
+
+따라서 두 noise 항은 표준 Gaussian $\epsilon$ 하나에 $\sqrt{1-\alpha_1\alpha_2}$를 곱한 것으로 합쳐 쓸 수 있다.
+
+$$
+x_2=\sqrt{\alpha_1\alpha_2}\,x_0+\sqrt{1-\alpha_1\alpha_2}\,\epsilon,
+\quad \epsilon\sim\mathcal{N}(0,I).
+$$
+
+이 $\epsilon$은 각 단계에서 쓴 noise 하나가 아니라 그 효과를 합쳐 표현한 표준 Gaussian 표본이다.
+한 단계를 더 가도 같은 일이 반복된다.
+원본의 계수에는 $\sqrt{\alpha_3}$이 한 번 더 곱해지고, noise는 다시 하나로 합쳐진다.
+그래서 누적 곱을 $\bar\alpha_t=\prod_{s=1}^{t}\alpha_s$라 정의하면 임의의 $t$에서 다음이 성립한다.
 
 $$
 x_t=\sqrt{\bar\alpha_t}x_0+\sqrt{1-\bar\alpha_t}\epsilon,
 \quad \epsilon\sim\mathcal{N}(0,I).
 $$
 
+같은 내용을 분포로 쓰면 다음과 같다.
+
+$$
+q(x_t\mid x_0)=\mathcal{N}\bigl(x_t;\sqrt{\bar\alpha_t}x_0,(1-\bar\alpha_t)I\bigr).
+$$
+
 $\bar\alpha_t$는 원본 신호가 어느 정도 남는지 결정한다.
-이 식의 $\epsilon$은 각 단계에서 쓴 noise 하나가 아니라 그 효과를 합쳐 표현한 표준 Gaussian 표본이다.
-시간이 커져 $\bar\alpha_t$가 작아지면 원본의 계수는 작아지고 noise의 계수는 커진다.
+$0<\beta_t<1$이면 각 $\alpha_t$가 0과 1 사이이므로, 곱인 $\bar\alpha_t$는 단계가 진행될수록 감소한다.
+그에 따라 원본의 계수는 작아지고, $x_0$를 고정했을 때 **누적 noise의 분산** $1-\bar\alpha_t$는 증가한다.
 
-$0<\beta_t<1$이면 각 $\alpha_t=1-\beta_t$가 0과 1 사이이므로, 곱인 $\bar\alpha_t$는 단계가 진행될수록 감소한다.
-따라서 $x_0$를 고정했을 때 **누적 noise의 분산** $1-\bar\alpha_t$는 증가한다.
-이는 각 단계의 $\beta_t$가 증가한다는 말과 다르다.
-예를 들어 $\beta_1=0.1$, $\beta_2=0.05$로 정하면 $\beta$는 감소하지만, $\bar\alpha_1=0.9$, $\bar\alpha_2=0.9\times0.95=0.855$다.
-누적 noise 분산은 각각 $0.1$, $0.145$로 증가한다.
+### 1-3. Noise schedule
 
-이 식이 성립하는 이유는 두 단계만 보아도 드러난다.
-$x_1=\sqrt{\alpha_1}x_0+\sqrt{1-\alpha_1}\epsilon_1$을 두 번째 단계 식에 대입한다.
+**Noise schedule은 $\bar\alpha_t$가 1에서 0 근처까지 떨어지는 속도, 즉 원본 신호를 얼마나 빨리 지울지를 정한다.**
+Schedule은 서로 반대로 당기는 두 조건을 함께 만족해야 한다.
 
-$$
-x_2=\sqrt{\alpha_2\alpha_1}x_0+\sqrt{\alpha_2(1-\alpha_1)}\epsilon_1+\sqrt{1-\alpha_2}\epsilon_2.
-$$
+- **한 단계의 $\beta_t$는 작아야 한다.** 그래야 역방향의 한 단계도 forward와 같은 Gaussian 꼴에 가까워진다.
+- **마지막의 $\bar\alpha_T$는 0에 가까워야 한다.** 그래야 $x_T$에 원본의 흔적이 남지 않아, 생성을 표준 Gaussian에서 시작해도 된다.
 
-독립적인 Gaussian noise 둘을 합친 결과도 Gaussian이다.
-합친 noise의 분산은 $\alpha_2(1-\alpha_1)+(1-\alpha_2)=1-\alpha_1\alpha_2$이다.
-따라서 같은 분포를 하나의 표준 Gaussian $\epsilon$으로 표현하면 $x_2=\sqrt{\alpha_1\alpha_2}x_0+\sqrt{1-\alpha_1\alpha_2}\epsilon$이 된다.
-이 논리를 반복하면 임의의 $t$에 대한 식을 얻는다.
+작은 걸음으로 신호를 끝까지 지워야 하므로 단계가 많이 필요하다.
+DDPM은 $T=1000$으로 두고 $\beta_t$를 $10^{-4}$에서 $0.02$까지 선형으로 키웠으며, 이 상수를 고른 이유로 위의 두 조건을 들었다.[^ddpm]
+이 schedule의 $\beta_t$를 그대로 곱해 계산하면 $\bar\alpha_{1000}\approx4\times10^{-5}$이다.
+마지막 단계에서 원본의 계수 $\sqrt{\bar\alpha_T}$는 약 0.006이므로 $x_T$는 표준 Gaussian과 거의 구분되지 않는다.
 
-예를 들어 $\bar\alpha_t=0.64$라면 $x_t=0.8x_0+0.6\epsilon$이다.
-$x_0=2$이고 한 번 뽑은 $\epsilon=0.5$라면 $x_t=1.9$다.
-이는 $t$까지 각 전이를 따로 실행하지 않고도 **같은 조건부 분포**에서 $x_t$를 뽑는 방법이다.
+DDPM 원논문이 밝힌 이유는 위의 두 조건까지이고, $\beta_t$를 뒤로 갈수록 키우는 선택은 다음처럼 이해할 수 있다.
+같은 크기의 noise라도 더하는 시점에 따라 효과가 다르다.
+DDPM은 픽셀 값을 $[-1,1]$로 정규화하므로 이웃한 두 정수 값의 간격은 $1/127.5\approx0.008$이다.
+첫 단계에 더하는 noise의 표준편차는 $\sqrt{10^{-4}}=0.01$로 이 간격과 비슷하다.
+이미지가 깨끗한 초반에는 이 정도의 noise로도 미세한 질감이 흐려지고, 더 크게 넣으면 한 단계에 사라지는 정보가 많아진다.
+반대로 절반 지점인 $t=500$에서는 $\bar\alpha_t\approx0.08$이라 $x_t$에 이미 분산 $0.92$의 noise가 쌓여 있어서, 표준편차 $0.01$의 noise를 더해도 달라지는 것이 거의 없다.
+그래서 뒤로 갈수록 noise를 키우고, 마지막 단계의 표준편차는 $\sqrt{0.02}\approx0.14$가 된다.
 
 ## 2. Reverse process
 
@@ -201,22 +223,6 @@ $$
 
 $\bar\alpha_0=1$로 정의한다.
 이 평균에서 원본과 현재 상태에 곱하는 계수는 단계마다 달라진다.
-생성할 때는 원본을 모르므로 이 평균을 직접 쓸 수 없다.
-하지만 학습할 때는 이 평균을 모델이 따라야 할 비교 대상으로 쓸 수 있다.
-원본을 모르는 역방향 분포는 이 posterior를 현재 $x_t$에 도달할 수 있는 원본들에 대해 평균한 것이다.
-
-$$
-q(x_{t-1}\mid x_t)=
-\int q(x_{t-1}\mid x_t,x_0)\,q(x_0\mid x_t)\,dx_0.
-$$
-
-즉 하나의 원본에 대한 posterior와 실제로 필요한 역방향 분포는 다르다.
-학습에서는 다양한 원본에서 만든 posterior를 비교 대상으로 삼아, 원본 $x_0$ 없이 $x_t$와 시간 $t$를 입력받는 모델이 그 분포를 근사하도록 한다.
-예를 들어 가능한 원본이 $-2$와 $2$뿐이고 각각 같은 비율로 등장한다고 하자.
-이처럼 원본이 이산적인 예에서는 위 적분을 두 원본에 대한 합으로 바꾼다.
-같은 noise schedule을 거쳐 $x_t=0$이 관측되면 두 원본이 주는 likelihood는 대칭이므로, 이 위치에서 각 원본이 맞을 확률 $q(x_0\mid x_t)$는 절반씩이다.
-따라서 $q(x_{t-1}\mid x_t=0)$은 두 원본에 조건을 건 posterior를 반씩 섞은 분포다.
-이 혼합 분포는 하나의 Gaussian이 아니므로, 모델의 Gaussian은 근사일 수밖에 없다.
 $t=1$에서는 조건의 $x_0$가 곧 목표 상태라 posterior가 $x_0$ 한 점에 몰린다.
 그래서 DDPM은 이 단계를 학습 목적에서 $x_1$로부터 $x_0$를 복원하는 항으로 따로 다룬다.[^ddpm]
 
@@ -252,6 +258,28 @@ $$
 따라서 Gaussian의 평균은 $b/A$, 픽셀별 분산은 $1/A$다.
 $\bar\alpha_t=\alpha_t\bar\alpha_{t-1}$와 $\beta_t=1-\alpha_t$를 대입하면 위의 $\tilde\mu_t$와 $\tilde\beta_t$를 얻는다.
 </Details>
+
+생성할 때는 원본을 모르므로 이 posterior를 직접 쓸 수 없다.
+생성에 필요한 것은 원본을 모르는 역방향 분포이고, 이 분포는 posterior를 현재 $x_t$에 도달할 수 있는 원본들에 대해 평균한 것이다.
+
+$$
+q(x_{t-1}\mid x_t)=
+\int q(x_{t-1}\mid x_t,x_0)\,q(x_0\mid x_t)\,dx_0.
+$$
+
+즉 하나의 원본에 대한 posterior와 실제로 필요한 역방향 분포는 다르다.
+
+<Callout type="example">
+가능한 원본이 $-2$와 $2$뿐이고 각각 같은 비율로 등장한다고 하자.
+원본이 이산적이므로 위 적분은 두 원본에 대한 합이 된다.
+같은 noise schedule을 거쳐 $x_t=0$이 관측되면 두 원본이 주는 likelihood는 대칭이므로, 이 위치에서 각 원본이 맞을 확률 $q(x_0\mid x_t)$는 절반씩이다.
+따라서 $q(x_{t-1}\mid x_t=0)$은 두 원본에 조건을 건 posterior를 반씩 섞은 분포다.
+</Callout>
+
+이 예의 혼합 분포처럼 역방향 분포는 일반적으로 하나의 Gaussian이 아니므로, 모델의 Gaussian은 근사일 수밖에 없다.
+다만 한 단계에 더하는 noise가 작을수록 역방향 분포가 Gaussian에 가까워지므로, 단계를 잘게 나누면 이 근사의 오차도 줄어든다.[^sohl]
+학습에서는 원본마다 계산할 수 있는 posterior를 비교 대상으로 쓴다.
+다양한 원본에서 만든 posterior에 맞추어, 원본 $x_0$ 없이 $x_t$와 시간 $t$만 입력받는 모델이 역방향 분포를 근사하도록 한다.
 
 ### 2-3. Posterior 평균에서 noise 예측으로
 
@@ -297,7 +325,7 @@ noise의 계수는 $\beta_t/[\sqrt{\alpha_t}\sqrt{1-\bar\alpha_t}]$로 정리된
 </Details>
 
 따라서 $x_t$와 $t$를 알고 있을 때 posterior 평균을 정하는 데 필요한 나머지 정보는 이 표현의 $\epsilon$이다.
-방금 계산한 예에서는 $1.9=0.8(2)+0.6\epsilon$이므로 누적 noise는 $\epsilon=0.5$다.
+앞의 posterior 예시에서는 $1.9=0.8(2)+0.6\epsilon$이므로 누적 noise는 $\epsilon=0.5$다.
 위 식에 $\alpha_2=0.8$, $\beta_2=0.2$, $\bar\alpha_2=0.64$와 함께 넣으면 같은 평균 약 $1.938$을 얻는다.
 
 DDPM은 $x_t$와 $t$에서 noise를 예측하는 신경망 $\epsilon_\theta(x_t,t)$를 두고, 실제 $\epsilon$ 대신 이 예측을 식에 넣는다.
@@ -343,6 +371,7 @@ x_{t-1}=\mu_\theta(x_t,t)+\sigma_t z,\qquad z\sim\mathcal{N}(0,I).
 $$
 
 $z$는 모델이 예측한 $\epsilon_\theta$와 다른 새로운 표본이다.
+DDPM은 $\sigma_t^2$로 forward 분산 $\beta_t$와 posterior 분산 $\tilde\beta_t$를 모두 시험했고, 두 선택의 결과는 비슷했다.[^ddpm]
 앞의 예처럼 $x_t=1.9$, $\alpha_t=0.8$, $\bar\alpha_t=0.64$이고 신경망이 noise를 0.5로 예측했다면 $\mu_\theta\approx1.938$이다.
 이 가상 예에서는 예측과 실제 누적 noise를 같게 놓았으므로 원본을 아는 경우와 평균이 일치한다.
 분산을 앞에서 계산한 posterior 분산 $\tilde\beta_t\approx0.111$로 고정한다면 표준편차는 약 $0.333$이다.
@@ -445,7 +474,7 @@ $$
 
 첫 항은 forward 끝의 분포와 생성 출발 분포의 차이다.
 중간 항은 원본을 알 때 계산할 수 있는 posterior와 원본 없이 작동하는 모델의 역방향 분포를 비교한다.
-마지막 항은 $x_1$이 주어졌을 때 모델이 실제 $x_0$에 부여한 음의 로그우도를 평균한 복원 손실이다.
+마지막 항은 $x_1$이 주어졌을 때 모델이 실제 $x_0$에 부여한 음의 log likelihood를 평균한 복원 손실이다.
 DDPM은 이 마지막 단계의 분포 $p_\theta(x_0\mid x_1)$을 평균이 $\mu_\theta(x_1,1)$인 Gaussian에서 만든다.
 원래 픽셀 값은 256개 정수 중 하나이므로, 정규화한 축에서 각 정수가 차지하는 구간에 대해 이 Gaussian을 적분한 값을 그 픽셀 값의 확률로 쓴다.[^ddpm]
 Forward schedule과 prior를 고정하면 첫 항은 모델 파라미터 $\theta$에 의존하지 않는다.
@@ -623,7 +652,7 @@ $$
 Forward 과정의 한 위치 $x_t$에는 서로 다른 원본에서 출발한 경로들이 모일 수 있다.
 정확하게 역방향 표본을 뽑으려면 어느 쪽에서 온 경로가 전체적으로 더 많은지 알아야 한다.
 그 정보는 현재 시점의 주변 분포 $p_t$에 들어 있다.
-역방향 drift에 들어가는 양은 이 밀도에 로그를 취한 뒤 위치로 미분한 score다.
+역방향 drift에 들어가는 양은 이 밀도에 log를 취한 뒤 위치로 미분한 score다.
 Reverse SDE는 시간 반전 정리에서 나온 결과이고, 여기서는 작은 역방향 단계에서 score가 나타나는 직관만 본다.
 
 <Details summary="작은 역방향 단계에서 score가 나타나는 직관">
@@ -648,7 +677,7 @@ $h$가 아주 작으면 후보 $y$는 보통 $x$ 근처에 있다.
 매끄러운 밀도와 계수를 가정하고 $y$가 $x$에서 얼마나 떨어졌는지만 일차까지 살펴보자.
 Forward drift만 거슬러 가면 한 걸음 전 위치는 대략 $x-f(x,t)h$다.
 여기에 이전 상태의 밀도를 곱하면 $p_{t-h}(y)$가 큰 후보 쪽으로 역방향 평균이 이동한다.
-$\log p_{t-h}(y)$를 $x$ 근처에서 일차 전개하면 로그 밀도의 변화량은 대략 $(y-x)\,\partial_x\log p_t(x)$다.
+$\log p_{t-h}(y)$를 $x$ 근처에서 일차 전개하면 log 밀도의 변화량은 대략 $(y-x)\,\partial_x\log p_t(x)$다.
 
 Gaussian의 log 밀도에 이 일차항을 더해 완전제곱으로 묶으면, $h$의 주요 항에서 역방향의 평균 변화는 다음과 같다.
 
@@ -773,8 +802,8 @@ $$
 $\lambda(t)=1-\bar\alpha(t)$를 선택하면 noise 오차의 가중치가 1이 되어 DDPM의 $L_{\mathrm{simple}}$과 같은 꼴이 된다.
 학습 후에는 $s_\theta$를 reverse SDE에 넣고, 유한한 시간 간격의 수치 계산을 반복해 noise에서 데이터를 생성한다.
 
-지금까지 본 모델은 조건 없이 데이터 분포 전체에서 표본을 만들고, 표본 하나에 신경망을 여러 번 차례로 호출한다.
-텍스트 같은 조건을 주면 어떤 이미지를 그릴지 지정할 수 있고, 생성에 사용하는 시간 단계를 줄이면 신경망을 호출하는 횟수도 줄일 수 있다.
+지금까지 본 모델에는 두 가지 한계가 남는다.
+조건 없이 데이터 분포 전체에서 표본을 뽑으므로 어떤 이미지를 만들지 지정할 수 없고, 표본 하나를 만드는 데 신경망을 여러 번 차례로 호출해야 한다.
 
 [^survey]: Yang, L., Zhang, Z., Song, Y., et al. (2024). Diffusion Models: A Comprehensive Survey of Methods and Applications. *ACM Computing Surveys*, 56(4), 105:1–105:39. [논문](https://arxiv.org/abs/2209.00796).
 [^sohl]: Sohl-Dickstein, J., Weiss, E. A., Maheswaranathan, N., & Ganguli, S. (2015). Deep Unsupervised Learning using Nonequilibrium Thermodynamics. *ICML*. [논문](https://arxiv.org/abs/1503.03585).
