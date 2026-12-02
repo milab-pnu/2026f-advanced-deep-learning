@@ -5,11 +5,13 @@ order: 1
 ---
 
 import cfgStaticComparison from "./assets/week10-cfg-static-comparison.jpg";
+import scoreField from "./assets/week10-score-field.png";
 
 같은 diffusion model이라도 어떤 조건을 주고 어떤 단계로 샘플링하느냐에 따라 생성 결과와 비용이 달라진다.[^survey]
 예를 들어 ‘개’라는 조건을 얼마나 강조할지와, noise에서 사진까지 몇 번에 걸쳐 이동할지는 서로 다른 선택이다.
-조건의 강도는 classifier-free guidance(CFG)의 scale이 정한다.
-이동 횟수는 sampler와 방문할 단계 수가 정하고, 여기서는 DDIM(denoising diffusion implicit model)을 sampler의 예로 다룬다.
+조건의 강도는 classifier-free guidance(CFG)의 scale이 정하고, 이를 설명하는 데 score라는 양을 쓴다.
+이동 횟수는 sampler와 방문할 단계 수가 정한다.
+Sampler는 생성 과정을 연속 시간의 방정식으로 적고 그것을 푸는 방법으로 이해할 수 있으며, 그 예로 DDIM(denoising diffusion implicit model)을 다룬다.
 
 ## 1. 조건을 반영하는 생성
 
@@ -25,12 +27,103 @@ import cfgStaticComparison from "./assets/week10-cfg-static-comparison.jpg";
 Noise를 예측하는 신경망(denoiser)은 cross-attention 등으로 그 벡터를 읽는다.
 조건을 넣는 위치와 방식은 denoiser의 구조에 따라 다르다.
 
-### 1-2. Classifier-free guidance
+### 1-2. Score
 
-Classifier guidance는 별도 classifier의 gradient를 이용해 생성 방향을 조절한다.[^classifier-guidance]
-예를 들어 classifier는 현재 noisy 이미지가 개일 확률을 높이는 방향을 gradient로 알려 준다.
-Classifier guidance는 이 방향을 각 단계의 denoising에 더한다.
-그러려면 noise 수준이 서로 다른 이미지를 모두 판단할 수 있는 classifier를 따로 학습해야 한다.
+조건을 얼마나 강하게 반영할지 조절하는 방법은 score라는 양으로 설명하면 가장 간단하다.
+먼저 score가 무엇이고 noise 예측과 어떤 관계인지 본다.
+
+시점 $t$에서 $x_t$가 어디에 얼마나 모여 있는지를 나타내는 density를 $p_t(x)$라 하자.
+원본 하나에 대한 것이 아니라, 가능한 원본 전체와 forward noise를 함께 고려한 marginal density다.
+이 density에 log를 취한 뒤 위치 $x$로 미분한 것을 **score**라 한다.
+
+$$
+\nabla_x\log p_t(x).
+$$
+
+$\nabla_x$는 $x$의 값 하나하나에 대한 편미분을 모은 벡터다.
+그래서 score는 $x$와 같은 크기의 벡터이고, 현재 위치에서 log density가 가장 빠르게 커지는 방향과 그 변화율을 나타낸다.
+어느 쪽으로 조금 움직이면 데이터가 더 많이 모여 있는 곳에 가까워지는지를 알려 주는 화살표라고 보면 된다.
+예를 들어 $p_t(x)=\mathcal{N}(x;0,1)$인 1차원에서 score는 $-x$다.
+$\log p_t(x)=-x^2/2-\frac12\log(2\pi)$이므로 $x$에 대해 미분하면 $-x$가 된다.
+$x=2$이면 score가 $-2$이므로 더 높은 density가 있는 0 쪽을 가리킨다.
+
+<Figure src={scoreField.src} alt="두 봉우리를 가진 2차원 Gaussian 혼합 분포의 등고선과, 각 위치에서 더 높은 density 쪽을 향하는 score 벡터 화살표." caption="두 Gaussian을 섞은 2차원 분포의 score. 등고선은 같은 density의 위치를 잇고 화살표는 각 위치에서 log density가 가장 빨리 증가하는 방향을 보여 준다." source="Neuromatch Academy, Diffusion models" wide />
+
+Denoising diffusion probabilistic model(DDPM)의 신경망은 noise를 예측하도록 학습했는데, 이 예측이 곧 score의 추정이다.[^ddpm]
+원본 $x_0$ 하나를 고정하면 $x_t=\sqrt{\bar\alpha_t}x_0+\sqrt{1-\bar\alpha_t}\epsilon$의 분포는 Gaussian $q(x_t\mid x_0)$이고, 그 score는 바로 계산된다.
+
+$$
+\nabla_{x_t}\log q(x_t\mid x_0)
+=-\frac{x_t-\sqrt{\bar\alpha_t}x_0}{1-\bar\alpha_t}
+=-\frac{\epsilon}{\sqrt{1-\bar\alpha_t}}.
+$$
+
+원본 하나에 대한 score, 곧 조건부 score는 섞어 넣은 noise에 음의 상수를 곱한 것이다.
+Noise의 반대 방향이 density가 높아지는 방향이라는 뜻이다.
+우리가 원하는 것은 원본 하나가 아니라 모든 원본을 고려한 marginal density $p_t$의 score다.
+이 score는 같은 $x_t$를 만들 수 있는 원본들에 대해 위의 값을 평균한 것과 같다.
+한편 제곱 오차로 학습한 신경망의 noise 예측도, 같은 $x_t$를 만들 수 있는 noise들의 평균이다.
+그래서 noise 예측에 같은 상수를 곱하면 marginal score의 추정이 된다.
+
+$$
+\nabla_{x_t}\log p_t(x_t)\approx-\frac{\epsilon_\theta(x_t,t)}{\sqrt{1-\bar\alpha_t}}.
+$$
+
+Noise를 맞히도록 학습하는 일이 score를 배우는 일이기도 하다는 이 관점을 denoising score matching이라 한다.[^dsm]
+
+<Details summary="원본별 score의 평균이 marginal score인 이유">
+
+Marginal density $p_t(x_t)=\int q(x_t\mid x_0)p_{\mathrm{data}}(x_0)\,dx_0$를 $x_t$로 미분하면 이 관계를 확인할 수 있다.
+미분과 적분의 교환이 가능한 조건에서 $\nabla_{x_t}q=q\,\nabla_{x_t}\log q$를 사용한다.
+
+$$
+\nabla_{x_t}p_t(x_t)=\int p_{\mathrm{data}}(x_0)\,
+\nabla_{x_t}q(x_t\mid x_0)\,dx_0.
+$$
+
+양변을 $p_t(x_t)$로 나누고 Bayes 규칙을 쓰면 다음과 같다.
+
+$$
+\begin{aligned}
+\nabla_{x_t}\log p_t(x_t)
+&=\int p(x_0\mid x_t)\,\nabla_{x_t}\log q(x_t\mid x_0)\,dx_0\\
+&=\mathbb{E}_{x_0\sim p(x_0\mid x_t)}
+\left[\nabla_{x_t}\log q(x_t\mid x_0)\right].
+\end{aligned}
+$$
+
+여기서 $p(x_0\mid x_t)=p_{\mathrm{data}}(x_0)q(x_t\mid x_0)/p_t(x_t)$는 같은 $x_t$를 만들 수 있는 원본들의 조건부 분포다.
+
+예를 들어 $x_0=-2$와 $x_0=2$가 같은 비율로 등장하고, $\bar\alpha_t=0.64$일 때 $x_t=0$을 보았다고 하자.
+두 원본의 조건부 score는 각각 $-1.6/0.36$과 $1.6/0.36$이고, 두 원본의 조건부 확률은 대칭이라 각각 $1/2$이다.
+따라서 이 위치에서 marginal score는 두 값의 평균인 0이다.
+이 예의 두 조건부 score를 $-a$, $a$라고 하고 신경망의 예측을 $s$라 하면 평균 제곱 오차는 $\frac12(s+a)^2+\frac12(s-a)^2=s^2+a^2$다.
+이 값은 $s=0$일 때 가장 작으며, 0은 두 score의 평균이다.
+</Details>
+
+### 1-3. Classifier guidance
+
+조건 $c$에 맞는 표본을 만들려면 조건부 분포 $p(x_t\mid c)$의 score가 필요하다.
+Bayes 규칙으로 $p(x_t\mid c)\propto p(x_t)\,p(c\mid x_t)$이므로, log를 취해 미분하면 score가 두 항으로 나뉜다.
+
+$$
+\nabla_{x_t}\log p(x_t\mid c)=\nabla_{x_t}\log p(x_t)+\nabla_{x_t}\log p(c\mid x_t).
+$$
+
+첫 항은 조건 없는 모델의 score다.
+둘째 항은 현재 noisy 이미지가 조건 $c$에 해당할 확률을 높이는 방향이고, 이미지를 보고 조건을 맞히는 classifier의 gradient다.
+Classifier guidance는 따로 학습한 classifier의 gradient를 scale $s$만큼 키워서 더한다.[^classifier-guidance]
+
+$$
+\nabla_{x_t}\log p(x_t)+s\,\nabla_{x_t}\log p(c\mid x_t).
+$$
+
+예를 들어 조건이 ‘개’라면, classifier는 현재 noisy 이미지가 개일 확률을 높이는 방향을 알려 주고, 각 단계의 denoising이 그 방향으로 조금 더 밀린다.
+이 방법의 문제는 classifier다.
+Noise 수준이 서로 다른 이미지를 모두 판단할 수 있는 classifier를 따로 학습해야 한다.
+
+### 1-4. Classifier-free guidance
+
 CFG는 별도 classifier 없이 조건부 예측과 조건 없는 예측을 결합한다.[^cfg]
 학습할 때는 흔히 일부 예제의 조건을 일부러 지운다.
 그러면 한 모델이 조건이 있는 입력과 없는 입력에 모두 대응하게 된다.
@@ -49,13 +142,12 @@ $s$가 1보다 크면 CFG는 조건부 예측이 조건 없는 예측에서 벗�
 이 노트의 표기로는 $s=1+w$이므로, 원논문의 $w=0$이 조건부 예측 그대로에 해당한다.
 
 <Callout type="example">
-어느 한 좌표에서 $\epsilon_u=0.2$, $\epsilon_c=0.3$, $s=3$이라면 결합 결과는 $0.2+3(0.3-0.2)=0.5$다.
-이 가상 예에서는 전체 예측 벡터 중 한 좌표만 계산했다.
+어느 한 값에서 $\epsilon_u=0.2$, $\epsilon_c=0.3$, $s=3$이라면 결합 결과는 $0.2+3(0.3-0.2)=0.5$다.
+이 가상 예에서는 전체 예측 가운데 값 하나만 계산했다.
 </Callout>
 
-두 예측의 차이는 score로 보면 classifier guidance와 이어진다.
-Noise 예측은 score와 $\nabla_{x_t}\log p(x_t)\approx-\epsilon_\theta(x_t,t)/\sqrt{1-\bar\alpha_t}$로 연결된다.
-Bayes 규칙에 따르면 $\nabla_{x_t}\log p(x_t\mid c)=\nabla_{x_t}\log p(x_t)+\nabla_{x_t}\log p(c\mid x_t)$이므로, 조건부 score와 조건 없는 score의 차가 곧 classifier의 gradient다.
+두 예측의 차이는 classifier guidance의 둘째 항에 해당한다.
+앞의 식에서 조건부 score와 조건 없는 score의 차가 classifier의 gradient이고, 두 score는 각각의 noise 예측으로 추정되기 때문이다.
 
 $$
 \nabla_{x_t}\log p(c\mid x_t)\approx-\frac{\epsilon_c-\epsilon_u}{\sqrt{1-\bar\alpha_t}}.
@@ -68,9 +160,7 @@ $$
 Scale을 높이면 조건이 더 강하게 반영된다.
 하지만 scale을 계속 높이면 결과의 다양성이나 품질이 나빠질 수 있다.[^cfg]
 
-<Figure src={cfgStaticComparison.src} alt="배 위에 무장한 고양이가 있는 두 생성 이미지. 왼쪽에는 고양이 뒤편의 밧줄과 배 안의 도구가 보이고, 오른쪽에서는 밝은 단색 배경 위로 고양이와 무기의 경계가 선명하게 드러난다." caption="저자들이 서로 다른 고정 CFG 강도에서 생성한 두 이미지. 왼쪽은 이 노트의 scale s=3, 오른쪽은 s=15다. 오른쪽 고양이의 눈과 갑옷 윤곽은 또렷하지만, 뒤에 있던 밧줄과 배 안의 질감은 단순해졌다. 한 쌍의 이미지에서는 이런 차이를 볼 수 있고, 다양성을 비교하려면 여러 표본이 필요하다." source="Wang et al. (2024), Figure 1 · CC BY 4.0 · 두 고정 강도 행의 첫 표본만 발췌해 좌우로 배치" wide />
-
-[그림 원문](https://arxiv.org/html/2404.13040v2) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+<Figure src={cfgStaticComparison.src} alt="배 위에 무장한 고양이가 있는 두 생성 이미지. 왼쪽에는 고양이 뒤편의 밧줄과 배 안의 도구가 보이고, 오른쪽에서는 밝은 단색 배경 위로 고양이와 무기의 경계가 선명하게 드러난다." caption="저자들이 서로 다른 고정 CFG 강도에서 생성한 두 이미지. 왼쪽은 이 노트의 scale s=3, 오른쪽은 s=15다. 오른쪽 고양이의 눈과 갑옷 윤곽은 또렷하지만, 뒤에 있던 밧줄과 배 안의 질감은 단순해졌다. 한 쌍의 이미지에서는 이런 차이를 볼 수 있고, 다양성을 비교하려면 여러 표본이 필요하다." source="Wang et al. (2024), Figure 1" wide />
 
 CFG는 단계마다 예측을 두 번 구하므로 계산 비용이 늘어난다.
 두 예측을 한 batch로 묶어 계산하면 메모리도 더 쓴다.
@@ -81,9 +171,7 @@ CFG는 단계마다 예측을 두 번 구하므로 계산 비용이 늘어난다
 
 ### 2-1. 학습에서의 noise 수준
 
-Denoising diffusion probabilistic model(DDPM)의 forward 과정에서 $\beta_t$는 각 단계에 더하는 noise의 분산이다.
-$\bar\alpha_t=\prod_{k=1}^{t}(1-\beta_k)$는 원본 신호가 얼마나 남는지를 정한다.
-Noise schedule은 각 단계에 어떤 noise 수준을 배정할지 정한다.
+Noise schedule은 각 단계에 더하는 noise의 분산 $\beta_t$를 정하고, 그에 따라 원본 신호가 남는 정도 $\bar\alpha_t=\prod_{k=1}^{t}(1-\beta_k)$가 정해진다.
 DDPM은 $\beta_t$를 선형으로 늘리는 schedule을 썼다.
 Improved DDPM은 32×32, 64×64 같은 낮은 해상도에서 이 선형 schedule의 마지막 구간이 거의 순수한 noise여서, 그 단계들이 표본 품질에 별로 기여하지 않는다고 보았다.[^improved]
 그래서 $\bar\alpha_t$가 중간에서는 직선에 가깝게 줄고 처음과 끝 근처에서는 천천히 변하는 cosine schedule을 제안했다.
@@ -122,14 +210,150 @@ Sampler를 쓰려면 생성할 때 방문할 시간 단계도 정해야 한다.
 
 같은 noise 예측을 입력으로 쓰는 sampler끼리는 학습된 모델을 유지한 채 갱신 방법과 단계 수를 바꿔 비교할 수 있다.
 
-### 2-3. DDIM의 단계 건너뛰기
+### 2-3. Forward SDE
+
+DDPM은 학습에 쓴 단계를 생성에서도 하나씩 모두 밟는다.
+단계 수를 바꾸려면 단계라는 것부터 다시 볼 필요가 있다.
+단계를 한없이 잘게 나누면 noise를 더하는 과정이 끊김 없는 시간의 흐름이 된다.
+이렇게 연속 시간으로 적으면 시간이 실수가 되므로, 생성할 때 같은 구간을 1000번에 나누어 갈지 50번에 나누어 갈지를 고를 수 있다.
+무작위 변화가 들어 있는 연속 시간의 과정은 확률 미분방정식(stochastic differential equation, SDE)으로 적는다.
+
+<Details summary="ODE, PDE, SDE의 차이">
+
+세 가지는 모두 미분방정식이고, 무엇의 변화를 적느냐가 다르다.
+
+| 종류 | 구하려는 것 | 대표적인 예 |
+|---|---|---|
+| ODE(ordinary differential equation) | 시간 하나에 따라 변하는 값 $x(t)$ | $\dfrac{dx}{dt}=-kx$ |
+| PDE(partial differential equation) | 시간과 위치처럼 여러 변수에 따라 변하는 값 $u(x,t)$ | $\dfrac{\partial u}{\partial t}=D\,\dfrac{\partial^2u}{\partial x^2}$ |
+| SDE(stochastic differential equation) | 무작위로 흔들리며 변하는 값 $x(t)$ | $dx=-kx\,dt+\sigma\,dw$ |
+
+ODE의 예는 값이 클수록 빨리 줄어드는 감쇠이고, 해는 $x(t)=x(0)e^{-kt}$다.
+출발점이 같으면 경로도 항상 같다.
+
+PDE의 예는 열 방정식이다.
+막대의 위치 $x$와 시간 $t$에 따른 온도 $u(x,t)$가, 주변보다 뜨거운 곳은 식고 차가운 곳은 데워지면서 고르게 퍼진다.
+구하려는 것이 변수 둘의 함수라서 편미분이 나온다.
+
+SDE의 예는 ODE의 감쇠에 무작위 항 $\sigma\,dw$를 더한 것으로, Ornstein–Uhlenbeck 과정이라 한다.
+출발점이 같아도 실행할 때마다 경로가 다르다.
+그래서 SDE가 정하는 것은 경로 하나가 아니라 경로들의 분포다.
+
+이 절에서 쓰는 forward SDE는 이 SDE의 예에서 계수가 시간에 따라 바뀌는 경우다.
+세 가지는 서로 이어져 있기도 하다.
+SDE를 따르는 값의 density $p_t(x)$가 시간에 따라 어떻게 변하는지는 PDE로 적히고, 이를 Fokker–Planck 방정식이라 한다.
+무작위 항만 있는 $dx=\sigma\,dw$에서는 그 PDE가 $D=\sigma^2/2$인 열 방정식이다.
+</Details>
+
+DDPM은 상태 값이 연속이어도 시간은 $0,1,\ldots,T$의 단계로 나눈다.
+이제 시간도 $0\leq t\leq T$의 연속값으로 두고, 각 단계의 길이를 $\Delta t$로 줄여 보자.
+여기서 $T$는 연속 시간의 끝점이며, DDPM에서 이산 단계의 개수를 뜻한 $T$와 역할이 다르다.
+이때 각 단계의 분산은 고정하지 않고, $\beta_{\mathrm{step}}=\beta(t)\Delta t$처럼 시간 간격에 비례해 줄인다.
+$\beta(t)$는 짧은 구간에 새로 더하는 독립 noise의 단위 시간당 분산을 정하는 양수 함수다.
+
+DDPM의 forward 전이는 $x_t=\sqrt{1-\beta_t}\,x_{t-1}+\sqrt{\beta_t}\,\epsilon$이다.
+여기서 $\beta_t$ 자리에 $\beta(t)\Delta t$를 넣고 $\sqrt{1-\beta(t)\Delta t}\approx1-\frac12\beta(t)\Delta t$로 근사한 뒤 현재 상태를 빼면, 작은 $\Delta t$에서 다음을 얻는다.
+
+$$
+x_{t+\Delta t}-x_t\approx-\frac12\beta(t)x_t\Delta t +\sqrt{\beta(t)}\sqrt{\Delta t}\,\epsilon,
+$$
+
+여기서 $\epsilon\sim\mathcal{N}(0,I)$다.
+첫 항은 현재 상태를 0 쪽으로 당기는 예측 가능한 변화이고, 둘째 항은 매 시간 구간에 새로 생기는 무작위 변화다.
+독립된 작은 구간의 noise 분산은 구간 길이 $\Delta t$에 비례하므로 표준편차에는 $\sqrt{\Delta t}$가 붙는다.
+
+이 극한을 SDE로 쓰면 다음과 같다.[^score-sde]
+
+$$
+dx=-\frac12\beta(t)x\,dt+\sqrt{\beta(t)}\,dw.
+$$
+
+$w$는 Brownian motion이며, 길이 $\Delta t$인 구간의 증가량은 평균 0, 공분산 $\Delta t I$인 Gaussian이다.
+$dw$는 일반적인 미분계수에 $dt$를 곱한 양이 아니라 이러한 무작위 증가량을 나타낸다.
+이 식은 각 표본 경로의 작은 변화에 대해 체계적인 **drift**와 무작위 **diffusion**을 함께 지정한다.
+이 SDE는 DDPM의 noise 추가에 대응하고, 입력의 분산이 1이면 분산을 1로 유지하므로 variance-preserving(VP) SDE라 부른다.
+
+연속 시간에도 원본이 주어지면 중간 경로를 거치지 않고 원하는 시점의 표본을 뽑을 수 있다.
+이산 시간의 누적 곱 $\bar\alpha_t$는 $\Delta t\to0$에서 다음 함수가 된다.
+
+$$
+\bar\alpha(t)=\exp\!\left(-\int_0^t\beta(s)\,ds\right).
+$$
+
+$\log(1-u)\approx-u$를 쓰면 작은 구간들의 곱이 합의 지수가 되고, 그 합이 적분이 된다.
+
+이산 시간의 $q(x_t\mid x_0)$에 있던 누적 곱과 분산도 각각 이 극한으로 바뀌므로, VP SDE의 조건부 분포는 다음과 같다.
+
+$$
+q_t(x_t\mid x_0)=\mathcal{N}\!\left(x_t;\sqrt{\bar\alpha(t)}x_0,\,[1-\bar\alpha(t)]I\right).
+$$
+
+따라서 $x_t=\sqrt{\bar\alpha(t)}x_0+\sqrt{1-\bar\alpha(t)}\epsilon$으로 학습 표본을 만들 수 있다.
+
+### 2-4. Reverse SDE와 sampler
+
+Forward SDE를 거꾸로 따라가면 noise에서 데이터로 가는 생성이 된다.
+거꾸로 가는 식에는 forward에 없던 score가 들어간다.
+
+일반적으로 forward SDE를 $dx=f(x,t)dt+g(t)dw$라 쓰자.
+$f$는 drift이고 $g$는 시간에 따른 scalar noise 계수다.
+이를 거꾸로 진행하는 SDE는 다음과 같다.[^score-sde]
+
+$$
+dx=\bigl[f(x,t)-g(t)^2\nabla_x\log p_t(x)\bigr]dt+g(t)d\bar w.
+$$
+
+여기서 시간은 $T$에서 0으로 감소하므로 $dt$는 음수이고, $\bar w$는 역시간에서 정의되는 Brownian motion이다.
+실제 생성은 마지막 분포에서 새 표본을 뽑고, 역방향 분포를 따르는 표본 경로를 수치적으로 만든다.
+위 식은 noise 계수가 상태 $x$에 의존하지 않는 경우이며, 상태에 의존하면 추가 항이 필요하다.
+
+Score가 들어가는 이유는 다음과 같다.
+Forward process의 한 위치 $x_t$에는 서로 다른 원본에서 출발한 경로들이 모일 수 있다.
+정확하게 역방향 표본을 뽑으려면 어느 쪽에서 온 경로가 전체적으로 더 많은지 알아야 한다.
+그 정보는 현재 시점의 marginal 분포 $p_t$에 들어 있고, score가 그것을 방향으로 알려 준다.
+Reverse SDE의 식 자체는 시간 반전 정리에서 나온 결과다.
+
+VP SDE의 역방향 drift에 대입하면 다음과 같다.
+
+$$
+dx=\left[-\frac12\beta(t)x-\beta(t)\nabla_x\log p_t(x)\right]dt +\sqrt{\beta(t)}\,d\bar w.
+$$
+
+역시간 한 걸음의 길이를 $h>0$으로 놓고 $dt=-h$를 대입하면 score 항의 변화는 $+\beta(t)h\nabla_x\log p_t(x)$다.
+따라서 score는 역방향 갱신을 높은 density 쪽으로 이끄는 데 기여한다.
+
+실제 계산에서는 예를 들어 Euler 방식으로 현재 시점 $t$에서 $t-h$까지 한 번 이동할 수 있다.
+알 수 없는 score 자리에는 신경망의 noise 예측에서 얻은 $s_\theta(x_t,t)=-\epsilon_\theta(x_t,t)/\sqrt{1-\bar\alpha(t)}$를 넣는다.
+$z\sim\mathcal{N}(0,I)$를 새로 뽑으면 VP SDE의 근사 갱신은 다음과 같다.
+
+$$
+x_{t-h}\approx x_t+ \left[\frac12\beta(t)x_t+\beta(t)s_\theta(x_t,t)\right]h +\sqrt{\beta(t)h}\,z.
+$$
+
+이 식은 역시간의 $dt=-h$를 대입하고, 길이 $h$인 역시간 구간의 Brownian 증가량을 $\sqrt h\,z$로 표본 추출한 결과다.
+예를 들어 $\beta(t)=1$, $x_t=2$, score 예측이 $-2$, $h=0.1$이라면 무작위 항을 더하기 전 상태는 $2+(1-2)0.1=1.9$다.
+이때 score가 만든 변화는 $-0.2$이고, 나머지 drift가 만든 변화는 $+0.1$이다.
+실제 표본에는 별도의 $\sqrt{0.1}\,z$도 더한다.
+
+Sampler는 이 reverse SDE를 유한한 걸음으로 푸는 방법이다.
+걸음의 길이 $h$는 푸는 쪽이 정하므로, 학습할 때의 단계 수와 무관하게 걸음 수를 고를 수 있다.
+걸음을 크게 잡으면 신경망을 덜 호출해 빠르지만, 한 걸음의 근사 오차가 커진다.
+DDPM의 역방향 갱신은 reverse SDE를 학습 때의 단계 간격으로 푸는 한 가지 방법에 해당한다.[^score-sde]
+
+Score를 직접 학습하는 접근은 DDPM과 별개의 갈래로 먼저 있었다.
+Noise conditional score network(NCSN)는 여러 noise 수준의 score를 한 신경망으로 추정하고, score 방향으로 조금씩 움직이는 Langevin dynamics로 생성한다.[^ncsn]
+Score SDE는 두 갈래를 하나의 틀로 묶었다.[^score-sde]
+DDPM의 noise 추가는 VP SDE의 이산화이고, NCSN의 noise 추가는 신호를 줄이지 않고 noise만 키우는 variance-exploding(VE) SDE의 이산화다.
+두 경우 모두 생성은 score를 넣은 reverse SDE를 푸는 일이다.
+
+### 2-5. DDIM의 단계 건너뛰기
 
 DDPM의 기본 역방향 갱신은 먼저 다음 상태의 평균을 예측한다.
 그리고 정해진 분산의 noise를 더해 다음 상태를 뽑는다.
 이 갱신은 학습 때의 단계를 하나씩 모두 밟는다.
 DDIM은 DDPM과 같은 방식으로 학습한 noise 예측 모델을 그대로 쓰면서 단계를 건너뛴다.[^ddim]
 DDPM에서 흔히 쓰는 단순 noise 예측 손실은 각 시점의 분포 $q(x_t\mid x_0)$에만 의존하고, 단계와 단계가 어떻게 이어지는지는 쓰지 않기 때문이다.
-DDIM은 이 시점별 분포를 그대로 두고 단계 사이의 연결만 바꾼 forward 과정을 새로 정의한다.
+DDIM은 이 시점별 분포를 그대로 두고 단계 사이의 연결만 바꾼 forward process를 새로 정의한다.
 그 역방향 과정은 중간 시간을 건너뛴 일부 단계만으로도 정의되므로, DDIM은 다시 학습하지 않고 더 적은 단계로 샘플링한다.
 방문할 단계를 줄이면 모델을 덜 호출해 생성 시간이 짧아진다.
 [스탠퍼드 CME 296의 DDIM 경로 그림](https://cme296.stanford.edu/slides/spring26-cme296-lecture1.pdf#page=112)에서 오른쪽 noise부터 곰 인형이 보이는 왼쪽까지, 빨간 화살표 하나가 모델을 한 번 호출해 다음 시점으로 건너가는 갱신이다.
@@ -138,7 +362,7 @@ DDIM은 이 시점별 분포를 그대로 두고 단계 사이의 연결만 바�
 DDIM 원논문은 역방향 단계에서 새로 더하는 noise의 양을 조절하는 sampler들을 제시했다.
 그중 매 단계 새 noise의 분산을 0으로 둔 결정론적 과정을 DDIM이라 부른다.[^ddim]
 Sampler가 현재 시간 $t$에서 중간 시간을 건너뛰어 더 이른 시간 $r<t$로 이동한다고 하자.
-$\bar\alpha$는 forward 과정에서 noise를 더할수록 작아지므로, $r$에서는 $\bar\alpha_r>\bar\alpha_t$다.
+$\bar\alpha$는 forward process에서 noise를 더할수록 작아지므로, $r$에서는 $\bar\alpha_r>\bar\alpha_t$다.
 DDIM은 먼저 현재 상태 $x_t$와 모델 예측 $\hat\epsilon=\epsilon_\theta(x_t,t)$로 원본을 추정한다.
 
 $$
@@ -161,6 +385,9 @@ DDIM 연구진은 초기 noise를 고정하고 단계 수를 바꾼 실험에서
 이 값은 다음 모델 호출의 입력이 된다.
 </Callout>
 
+DDIM 원논문은 이 결정론적 갱신이 어떤 ODE를 Euler 방식으로 푼 것과 같다는 점도 보였다.[^ddim]
+무작위 항이 있는 reverse SDE와 달리, 초기 noise가 정해지면 경로가 하나로 정해지는 이유다.
+
 CFG를 적용할 때도 모델 예측을 결합하는 일과 그 예측으로 다음 상태를 만드는 일은 구분된다.
 같은 두 score와 guidance scale을 써도, 무작위 noise를 더하는 DDPM과 결정론적 DDIM이 최종적으로 만드는 표본 분포는 달라질 수 있다.[^cfg-sampler]
 
@@ -171,3 +398,7 @@ CFG를 적용할 때도 모델 예측을 결합하는 일과 그 예측으로 �
 [^diffusers]: Hugging Face. (v0.35.1). StableDiffusionPipeline. *Diffusers*. [구현](https://github.com/huggingface/diffusers/blob/v0.35.1/src/diffusers/pipelines/stable_diffusion/pipeline_stable_diffusion.py).
 [^ddim]: Song, J., Meng, C., & Ermon, S. (2021). Denoising Diffusion Implicit Models. *ICLR*. [논문](https://arxiv.org/abs/2010.02502).
 [^cfg-sampler]: Bradley, A., & Nakkiran, P. (2025). Classifier-Free Guidance is a Predictor-Corrector. *Transactions on Machine Learning Research*. [논문](https://arxiv.org/abs/2408.09000).
+[^ddpm]: Ho, J., Jain, A., & Abbeel, P. (2020). Denoising Diffusion Probabilistic Models. *NeurIPS*. [논문](https://arxiv.org/abs/2006.11239).
+[^ncsn]: Song, Y., & Ermon, S. (2019). Generative Modeling by Estimating Gradients of the Data Distribution. *NeurIPS*. [논문](https://arxiv.org/abs/1907.05600).
+[^score-sde]: Song, Y., Sohl-Dickstein, J., Kingma, D. P., et al. (2021). Score-Based Generative Modeling through Stochastic Differential Equations. *ICLR*. [논문](https://arxiv.org/abs/2011.13456).
+[^dsm]: Vincent, P. (2011). A Connection Between Score Matching and Denoising Autoencoders. *Neural Computation*, 23(7), 1661–1674. [DOI](https://doi.org/10.1162/neco_a_00142), [저자 공개본](https://www.iro.umontreal.ca/~vincentp/Publications/smdae_techreport.pdf).
