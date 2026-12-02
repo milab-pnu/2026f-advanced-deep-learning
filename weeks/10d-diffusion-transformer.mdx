@@ -18,7 +18,7 @@ DiT는 latent를 일정한 크기의 조각으로 나누어 token으로 바꾼�
 각 Transformer block은 token 수를 유지하면서 self-attention으로 여러 위치의 정보를 섞는다.
 
 DiT 원논문은 U-Net의 inductive bias가 diffusion model의 성능에 꼭 필요하지 않고, 표준 Transformer로 바꿀 수 있음을 보이려 했다.
-구조를 표준 Transformer에 가깝게 둔 것은 depth, width, token 수를 늘려 성능을 올리는 Transformer의 scaling 성질을 그대로 가져오기 위해서다.[^dit]
+구조를 표준 Transformer에 가깝게 둔 것은 depth, width, token 수를 늘려 성능을 올리는 Transformer의 scaling 성질을 그대로 가져오기 위해서다.
 
 두 구조 모두 noisy 입력, 시간 정보, 조건을 받아 sampler에 전달할 출력을 만든다.
 Sampler가 denoiser를 여러 번 호출해야 한다는 diffusion의 비용도 두 구조에 똑같이 남는다.
@@ -77,7 +77,7 @@ Timestep embedding은 현재 noise 수준을 알려 주고, class embedding은 �
 원논문의 구현은 timestep을 여러 주파수의 sinusoidal 값으로 표현한 뒤 작은 MLP에 통과시킨다.
 Class label은 embedding table에서 같은 차원의 벡터로 바꾼다.
 모델은 두 벡터를 더해 조건 벡터 $c$를 만든다.
-그래서 같은 `개` class라도 시간 단계가 바뀌면 $c$가 달라지고, 같은 시간이라도 class가 바뀌면 $c$가 달라진다.[^dit]
+그래서 같은 `개` class라도 시간 단계가 바뀌면 $c$가 달라지고, 같은 시간이라도 class가 바뀌면 $c$가 달라진다.
 
 Layer normalization은 token의 hidden 차원에 걸친 값을 정규화한다.
 DiT의 adaptive layer normalization(adaLN)은 조건 벡터 $c$를 이용해 정규화 결과의 크기와 이동량을 조절한다.
@@ -120,7 +120,7 @@ $$
 
 다음 block은 $h_2$를 받아 자체 가중치로 같은 순서의 연산을 수행한다.
 
-DiT의 공식 구현은 조건 처리층의 마지막 선형층을 0으로 초기화한다.[^dit]
+DiT의 공식 구현은 조건 처리층의 마지막 선형층을 0으로 초기화한다.
 그래서 처음에는 $\gamma(c)$, $\beta(c)$, $g(c)$가 모두 0이고, gate $g(c)$가 0이므로 각 block은 입력을 그대로 전달한다.
 예를 들어 어떤 차원에서 입력이 2이고 $F$의 출력이 0.4라면 gate가 0일 때 출력은 2, gate가 0.5일 때 출력은 2.2다.
 그래서 모델은 각 block이 입력을 그대로 전달하는 상태에서 학습을 시작하고, 학습이 진행되면서 residual 경로를 점차 쓰게 된다.
@@ -133,18 +133,18 @@ DiT는 조건으로 scale과 shift를 정하는 layer normalization을 한 번 �
 이를 unpatchify라고 한다.
 앞의 $32\times32$, $p=2$ 예에서는 256개 출력 patch를 다시 $32\times32$ 격자로 조립한다.
 입력 latent가 4채널이면 각 patch에서 $2\times2\times8=32$개의 값을 출력해 $32\times32\times8$ 배열로 조립한다.
-이 8채널은 두 가지 질문에 답한다.[^dit]
+이 8채널은 두 가지 질문에 답한다.
 
 - **앞 4채널**은 입력에 섞은 noise를 예측한다. 이 예측으로 역방향 한 단계의 평균을 계산한다.
-- **뒤 4채널**은 각 위치와 채널에서 표본이 그 평균 주위에 얼마나 흩어질지 정한다. 중간 단계에서 기준이 되는 두 분산은 원본을 알 때의 역방향 분산 $\tilde\beta_t$와 forward 한 단계에서 더한 noise의 분산 $\beta_t$다. DiT는 Improved DDPM의 방식을 따라, 두 분산에 로그를 취해 모델이 낸 계수로 섞은 뒤 지수를 취한다.[^improved][^dit]
+- **뒤 4채널**은 각 위치와 채널에서 표본이 그 평균 주위에 얼마나 흩어질지 정한다. 중간 단계에서 기준이 되는 두 분산은 원본을 알 때의 역방향 분산 $\tilde\beta_t$와 forward 한 단계에서 더한 noise의 분산 $\beta_t$다. DiT는 Improved DDPM의 방식을 따라, 두 분산에 로그를 취해 모델이 낸 계수로 섞은 뒤 지수를 취한다.[^improved]
 
 학습할 때 실제로 더한 noise는 4채널이므로, 그 값과 앞 4채널의 예측 사이에서만 평균 제곱 오차를 계산한다.
 분산에는 별도의 4채널 정답이 없다.
-대신 Improved DDPM처럼 변분 손실을 추가해 모델이 예측한 역방향 분포를 학습한다.[^improved]
+대신 Improved DDPM처럼 변분 손실을 추가해 모델이 예측한 역방향 분포를 학습한다.
 중간 단계에서 이 손실은 원본을 알 때의 역방향 분포와 모델 분포 사이의 KL divergence다.
 이 손실은 평균과 분산 모두에 의존하므로, 그대로 미분하면 noise 예측을 통해 평균도 바뀐다.
 DiT의 공식 구현은 변분 손실을 계산할 때만 앞 4채널 예측을 상수로 취급한다(stop-gradient).
-그래서 이 손실의 기울기는 분산 출력 경로로 전달되고, noise 예측 출력에는 제곱 오차의 기울기가 전달된다.[^dit]
+그래서 이 손실의 기울기는 분산 출력 경로로 전달되고, noise 예측 출력에는 제곱 오차의 기울기가 전달된다.
 
 이 출력은 완성된 이미지가 아니라 latent 위의 예측이다.
 Sampler가 이 예측으로 noise가 조금 더 적은 latent를 만들고, 다음 시간 단계에서 같은 DiT를 다시 호출한다.
@@ -165,7 +165,7 @@ Patch 크기를 줄이면 token이 늘어 계산량은 크게 늘지만, 모든 
 원논문은 depth와 width가 다른 네 구성(S, B, L, XL)과 세 patch 크기(8, 4, 2)를 조합해 DiT 12개를 같은 조건으로 학습했다.
 이름의 숫자가 patch 크기다.
 예를 들어 DiT-XL/2는 가장 큰 XL 구성에 $p=2$를 쓴 모델이다.
-같은 크기의 모델에서 patch를 줄이거나 같은 patch 크기에서 모델을 키우면, 대체로 Gflops가 늘면서 FID가 낮아졌다.[^dit]
+같은 크기의 모델에서 patch를 줄이거나 같은 patch 크기에서 모델을 키우면, 대체로 Gflops가 늘면서 FID가 낮아졌다.
 
 <Callout type="example">
 다음은 원논문이 보고한 값 일부다.
@@ -184,7 +184,7 @@ XL 세 모델은 파라미터 수가 거의 같지만, patch를 줄여 Gflops가
 이 비교에서는 파라미터 수만 보는 것보다 patch 크기에 따른 연산량까지 보는 편이 관측한 FID 차이를 더 잘 설명한다.
 </Callout>
 
-이 분석에서 가장 Gflops가 큰 DiT-XL/2를 700만 step까지 학습하자, ImageNet $256\times256$ class 조건 생성에서 FID-50K가 CFG 없이 9.62, CFG scale 1.5에서 2.27이었다.[^dit]
+이 분석에서 가장 Gflops가 큰 DiT-XL/2를 700만 step까지 학습하자, ImageNet $256\times256$ class 조건 생성에서 FID-50K가 CFG 없이 9.62, CFG scale 1.5에서 2.27이었다.
 같은 평가에서 latent U-Net인 LDM-4는 CFG scale 1.5에서 3.60을 기록했다.
 Denoiser를 한 번 실행하는 연산량은 DiT-XL/2가 118.6 Gflops, LDM-4가 103.6 Gflops였다.
 이미지 한 장을 만드는 전체 비용을 구하려면 여기에 sampler의 호출 횟수와 decoder 실행 비용도 반영해야 한다.
@@ -206,7 +206,7 @@ Stable Diffusion 3 연구의 multimodal diffusion transformer(MMDiT)는 이미�
 이미지 query가 텍스트의 key·value를 읽는 기본 cross-attention과 비교하면, 여기서는 텍스트 표현도 이미지에 따라 바뀐다.
 
 Stable Diffusion 3는 학습 방식도 바꿨다.
-원래 DiT는 latent에 섞은 noise를 예측하지만, Stable Diffusion 3는 rectified flow로 학습한다.[^rf][^sd3]
+원래 DiT는 latent에 섞은 noise를 예측하지만, Stable Diffusion 3는 rectified flow로 학습한다.[^rf]
 Rectified flow는 데이터와 noise를 직선으로 잇고, 모델이 그 직선 위를 움직이는 속도를 예측하게 한다.
 생성할 때 sampler는 초기 noise에서 출발해, 모델이 현재 위치와 텍스트 조건에서 예측한 속도만큼 위치를 옮기는 계산을 반복한다.
 

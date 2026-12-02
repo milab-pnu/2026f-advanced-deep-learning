@@ -35,13 +35,13 @@ Decoder가 압축 과정에서 잃은 세부 정보를 완벽하게 복원하지
 
 ### 1-2. 두 단계 학습
 
-Latent diffusion은 두 단계로 학습한다.[^ldm]
+Latent diffusion은 두 단계로 학습한다.
 먼저 이미지 autoencoder를 학습하고, 그다음 그 encoder가 만든 latent로 diffusion model을 학습한다.
 Autoencoder의 손실에는 복원 품질을 높이는 항과 latent 공간의 성질을 조절하는 항이 들어간다.
-LDM 원논문은 latent에 약한 KL penalty를 거는 정규화와 decoder 안에 vector quantization 층을 두는 정규화를 모두 실험했다.[^ldm]
-Stable Diffusion v1-4의 autoencoder는 KL 정규화를 쓰는 VAE(variational autoencoder)다.[^sd]
+LDM 원논문은 latent에 약한 KL penalty를 거는 정규화와 decoder 안에 vector quantization 층을 두는 정규화를 모두 실험했다.
+Stable Diffusion v1-4의 autoencoder는 KL 정규화를 쓰는 VAE(variational autoencoder)다.
 Diffusion을 학습할 때는 autoencoder를 고정한다.
-VAE encoder가 이미지 $x$마다 Gaussian 분포의 평균과 분산을 정하면, 그 분포에서 뽑은 표본에 스케일을 곱해 $z_0$를 얻는다.<Sidenote>이 스케일 조정은 배열의 높이·너비가 아니라 latent 원소의 수치를 바꾼다. 예를 들어 Stable Diffusion v1-4의 VAE 설정값은 0.18215이고,[^sd] 구현은 encoder 출력에 이 값을 곱해 diffusion에 쓰고 decoder에 넣기 전에 같은 값으로 나눈다.[^sd-vae] 이 노트의 $E$와 $D$는 이 조정까지 포함한 표기다.</Sidenote>
+VAE encoder가 이미지 $x$마다 Gaussian 분포의 평균과 분산을 정하면, 그 분포에서 뽑은 표본에 스케일을 곱해 $z_0$를 얻는다.<Sidenote>이 스케일 조정은 배열의 높이·너비가 아니라 latent 원소의 수치를 바꾼다. 예를 들어 Stable Diffusion v1-4의 VAE 설정값은 0.18215이고, 구현은 encoder 출력에 이 값을 곱해 diffusion에 쓰고 decoder에 넣기 전에 같은 값으로 나눈다.[^sd-vae] 이 노트의 $E$와 $D$는 이 조정까지 포함한 표기다.</Sidenote>
 그리고 학습 과정은 임의의 시간 $t$와 noise $\epsilon$을 뽑아 $z_t$를 만든다.
 텍스트 조건 $c$가 있을 때 noise 예측 손실은 다음과 같다.
 
@@ -124,7 +124,7 @@ Cross-attention에서 query는 U-Net의 각 공간 위치에서, key와 value는
 
 초기 Stable Diffusion은 CLIP 계열 text encoder를 쓴다.
 CLIP은 이미지와 그에 맞는 텍스트 표현을 가깝게 만드는 contrastive 학습으로 이미지와 언어의 관계를 익힌다.[^clip]
-Stable Diffusion v1-4는 이미 학습된 CLIP ViT-L/14의 text encoder를 고정한 채, 그 출력만 이미지 생성의 조건으로 쓴다.[^sd]
+Stable Diffusion v1-4는 이미 학습된 CLIP ViT-L/14의 text encoder를 고정한 채, 그 출력만 이미지 생성의 조건으로 쓴다.
 
 ## 3. 이미지 조건을 쓰는 생성
 
@@ -149,7 +149,7 @@ SDEdit은 입력에 noise를 넣은 뒤 학습된 diffusion prior로 denoising�
 두 출력은 침대와 벽, 창의 위치를 따르면서도 침구와 창밖 모습은 서로 다르게 채웠다.
 일반적으로 시작할 때 noise를 적게 넣으면 입력의 구도가 많이 남고, 많이 넣으면 건물이나 가구의 배치까지 달라질 수 있다.
 즉 이 방법은 원본을 얼마나 남길지와 얼마나 바꿀지를 noise 수준 하나로 함께 정한다.
-SDEdit 원논문은 바꾸지 않을 영역을 mask로 지정하는 변형도 제시했지만,[^sdedit] 바꿀 영역 안에서는 여전히 이 값 하나가 둘을 함께 정한다.
+SDEdit 원논문은 바꾸지 않을 영역을 mask로 지정하는 변형도 제시했지만, 바꿀 영역 안에서는 여전히 이 값 하나가 둘을 함께 정한다.
 그래서 구도는 지키면서 원하는 변화만 강하게 주기 어렵다.
 
 ### 3-2. 편집 지시와 학습 데이터
@@ -170,7 +170,7 @@ InstructPix2Pix는 원본 이미지와 편집 지시를 함께 받아 편집 결
 
 이어서 연구진은 두 설명을 Stable Diffusion과 Prompt-to-Prompt에 넣어 편집 전후의 합성 이미지 쌍을 만든다.
 Prompt-to-Prompt는 원본 설명으로 생성할 때의 cross-attention map을 편집본 생성의 일부 단계와 token에 재사용해, 바뀌지 않은 내용의 배치를 보존한다.[^prompt2prompt]
-연구진은 이렇게 만든 후보 쌍을 CLIP 기반 점수로 걸러, 두 이미지가 지나치게 달라졌거나 지시와 다른 변화가 일어난 쌍을 뺀다.[^instructpix]
+연구진은 이렇게 만든 후보 쌍을 CLIP 기반 점수로 걸러, 두 이미지가 지나치게 달라졌거나 지시와 다른 변화가 일어난 쌍을 뺀다.
 이 검사를 통과한 이미지 쌍에도 지시와 무관한 변화가 남을 수 있다.
 
 ### 3-3. 원본 이미지와 지시를 조건으로 학습
@@ -236,7 +236,7 @@ U-Net의 인코더와 가운데 block을 복사해 학습할 경로를 만들고
 사본의 출력은 가중치를 0으로 초기화한 convolution을 거쳐 고정된 모델에 더해진다.
 그래서 학습 초기에는 추가 경로의 영향이 0이고, 기존 모델의 출력이 그대로 유지된다.
 학습이 진행되면 0에서 출발한 연결 가중치와 사본이 함께 갱신되어, 공간 조건이 denoising에 영향을 주기 시작한다.
-원논문은 모델이 조건을 따르는 능력을 서서히가 아니라 대개 1만 step 안에 갑자기 얻는다고 보고했다.[^controlnet]
+원논문은 모델이 조건을 따르는 능력을 서서히가 아니라 대개 1만 step 안에 갑자기 얻는다고 보고했다.
 
 세 방법에서 입력 이미지가 맡는 역할을 구분하면 다음과 같다.
 
