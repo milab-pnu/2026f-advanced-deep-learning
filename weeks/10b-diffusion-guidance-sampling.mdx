@@ -62,7 +62,7 @@ $$
 $$
 
 따라서 CFG는 따로 학습한 classifier 대신, 두 예측의 차로 만든 암묵적 classifier의 gradient를 $s$배로 키워 더하는 guidance로 볼 수 있다.[^cfg]
-두 score가 정확하다고 가정하면, 한 시점 $t$에서 결합된 score는 $p_t(x)\,p(c\mid x_t=x)^s$에 비례하는 밀도의 log gradient다.
+두 score가 정확하다고 가정하면, 한 시점 $t$에서 결합된 score는 $p_t(x)\,p(c\mid x_t=x)^s$에 비례하는 density의 log gradient다.
 학습된 두 예측에는 오차가 있고, 정확한 score를 써도 이 식만으로 마지막에 얻는 표본의 분포까지 정해지지는 않는다.[^cfg-sampler]
 
 Scale을 높이면 조건이 더 강하게 반영된다.
