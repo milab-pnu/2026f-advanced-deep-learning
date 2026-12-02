@@ -298,7 +298,7 @@ $$
 E=\frac{A}{2}\left\|x_{t-1}-\frac{b}{A}\right\|^2+\text{상수}.
 $$
 
-지수가 이 꼴인 함수는 평균이 $b/A$이고 분산이 $1/A$인 Gaussian이다.<Sidenote>곱해도 같은 꼴이 유지되는 것은 우연이 아니다. Gaussian은 exponential family에 속하고, 이 계열의 분포는 pdf를 곱하면 지수 안의 항이 더해질 뿐 꼴이 바뀌지 않는다. Exponential family의 정의는 [유니의 공부의 해설](https://process-mining.tistory.com/142)을 참고한다.</Sidenote>
+지수가 이 꼴인 함수는 평균이 $b/A$이고 분산이 $1/A$인 Gaussian이다.<Sidenote>곱해도 같은 꼴이 유지되는 것은 우연이 아니다. Gaussian은 exponential family에 속하고, 이 계열의 분포는 pdf를 곱하면 지수 안의 항이 더해질 뿐 꼴이 바뀌지 않는다. Exponential family의 정의는 [이 블로그](https://process-mining.tistory.com/142)를 참고한다.</Sidenote>
 그래서 $t\geq2$에서 forward process posterior도 Gaussian이다.[^ddpm]
 
 남은 일은 $A$와 $b/A$를 정리하는 것이다.
@@ -363,10 +363,11 @@ $\tilde\mu_t$의 식에 $x_0$가 들어 있기 때문이다.
 모델이 모르는 것은 $x_0$ 하나다.
 그런데 $x_t$는 $x_0$에 noise $\epsilon$을 섞어 만든 값이다.
 그래서 $x_t$를 아는 상태에서는 $x_0$를 아는 것과 $\epsilon$을 아는 것이 같은 정보다.
-모르는 부분을 $x_0$ 대신 $\epsilon$으로 바꿔 쓰면, 신경망이 할 일은 $x_t$에 섞인 noise를 맞히는 것이 된다.
+**모르는 부분을 $x_0$ 대신 $\epsilon$으로 바꿔 쓰면, 신경망이 할 일은 $x_t$에 섞인 noise를 맞히는 것이 된다.**
 DDPM은 이 방식을 택했고, 단순화한 손실과 함께 쓸 때 표본 품질이 가장 좋았다고 보고했다.[^ddpm]
 
-먼저 원본에서 임의 단계로 이동하는 식을 $x_0$에 대해 정리한다.
+즉 이 절에서 할 일은 $\tilde\mu_t$의 식에 들어 있는 $x_0$를 noise $\epsilon$으로 바꾸는 것이다.
+그러려면 먼저 원본에서 임의 단계로 이동하는 식을 $x_0$에 대해 정리한다.
 
 $$
 x_t=\sqrt{\bar\alpha_t}x_0+\sqrt{1-\bar\alpha_t}\epsilon.
@@ -444,6 +445,8 @@ $$
 
 이 신경망의 입력은 noise가 섞인 이미지 $x_t$와 단계 $t$이고, 출력은 $x_t$와 같은 크기의 noise 예측이다.
 원본 $x_0$는 입력받지 않는다.
+학습할 때의 정답 $\epsilon$은 따로 계산하지 않는다.
+$x_t$를 만들 때 우리가 직접 뽑아 넣은 값이라 이미 알고 있다.
 
 <figure class="lecture-figure lecture-figure--wide">
 <svg viewBox="0 0 600 310" role="img" aria-label="왼쪽의 noisy 이미지 x_t가 U자 모양으로 배치된 다섯 개의 block을 지나 오른쪽의 noise 예측으로 나온다. 위쪽의 단계 t는 time embedding 상자를 거쳐 다섯 block 모두에 화살표로 전달된다. 같은 해상도의 block 사이에는 점선으로 skip connection이 이어진다." xmlns="http://www.w3.org/2000/svg" font-family="ui-sans-serif, system-ui, sans-serif">
