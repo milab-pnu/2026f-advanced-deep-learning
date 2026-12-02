@@ -45,7 +45,7 @@ NeRF는 실제 사진의 카메라를 COLMAP으로 추정했다.[^nerf]
 
 ### 2-1. 장면 함수
 
-NeRF는 장면을 radiance field로 표현하고, 다음 대응을 MLP(multi-layer perceptron) $F_\Theta$로 근사한다.[^nerf]
+NeRF는 장면을 radiance field로 표현하고, 다음 대응을 MLP(multi-layer perceptron) $F_\Theta$로 근사한다.
 
 $$
 F_\Theta:(\mathbf x,\mathbf d)\mapsto(\mathbf c,\sigma)
@@ -166,14 +166,14 @@ NeRF는 렌더링할 때 광선 하나에 coarse 64번, fine 192번, 모두 256�
 Instant-NGP는 여러 해상도의 격자에 학습 가능한 feature를 저장하는 hash grid를 두고, 표본점마다 주변 feature를 보간해 작은 MLP에 넣는다.[^instant-ngp]
 원논문은 NeRF를 포함한 여러 task에서 학습 시간을 초에서 분 단위로 줄였다고 보고한다.
 하지만 광선마다 많은 점을 뽑아 하나씩 계산하는 구조는 그대로다.
-3DGS 논문이 큰 실제 장면으로 이루어진 Mip-NeRF 360 데이터셋에서 잰 Instant-NGP(Base 설정)는 학습에 5분 37초가 걸렸고, 렌더링 속도는 11.7 fps(frames per second)였다.[^3dgs]
+3DGS 논문이 큰 실제 장면으로 이루어진 Mip-NeRF 360 데이터셋에서 잰 Instant-NGP(Base 설정)는 학습에 5분 37초가 걸렸고, 렌더링 속도는 11.7 fps(frames per second)였다.
 
 ## 3. 3D Gaussian Splatting
 
 ### 3-1. 3D Gaussian 표현
 
 NeRF가 느린 이유는 장면이 연속 함수라서, 어디에 무엇이 있는지 알려면 공간의 점을 뽑아 일일이 물어봐야 한다는 데 있다.
-3DGS는 장면을 처음부터 명시적인 3D Gaussian의 집합으로 둔다.[^3dgs]
+3DGS는 장면을 처음부터 명시적인 3D Gaussian의 집합으로 둔다.
 화면에 투영된 Gaussian이 덮는 픽셀을 처리하므로, 각 광선의 빈 구간에서 밀도를 반복해서 질의하는 비용을 피한다.
 Gaussian 하나는 다음 파라미터를 가진다.
 
@@ -270,7 +270,7 @@ $$
 \end{aligned}
 $$
 
-두 식 모두 $T_i=\prod_{j=1}^{i-1}(1-\alpha_j)$를 쓰므로, 이미지를 만드는 식은 같다.[^3dgs]<Sidenote>3DGS 원논문은 NeRF의 식을 이 곱의 꼴로 옮겨 적으면서 곱 안쪽을 $(1-\alpha_i)$로 인쇄했다. NeRF의 이산 식에서 유도하면 $(1-\alpha_j)$가 맞고, 이 노트는 맞는 식을 쓴다.</Sidenote>
+두 식 모두 $T_i=\prod_{j=1}^{i-1}(1-\alpha_j)$를 쓰므로, 이미지를 만드는 식은 같다.<Sidenote>3DGS 원논문은 NeRF의 식을 이 곱의 꼴로 옮겨 적으면서 곱 안쪽을 $(1-\alpha_i)$로 인쇄했다. NeRF의 이산 식에서 유도하면 $(1-\alpha_j)$가 맞고, 이 노트는 맞는 식을 쓴다.</Sidenote>
 앞의 빨강·파랑 예에서 해당 픽셀의 유효 불투명도 $o_iG_i^{2D}(\mathbf p)$가 각각 0.50, 0.90이라 하자.
 검은 배경에서 빨강이 앞이면 색은 $(0.50,0,0.45)$다.
 파랑이 앞이면 빨강에는 남은 빛의 10%만 도달해 색이 $(0.05,0,0.90)$으로 바뀐다.
@@ -279,7 +279,7 @@ $$
 다른 것은 $\alpha_i$와 $\mathbf c_i$를 얻는 방법이다.
 NeRF는 픽셀에서 광선을 쏘아 장면 안의 점을 찾아가고, 점마다 MLP를 계산해 밀도에서 $\alpha_i$를 만든다.
 3DGS는 장면의 Gaussian을 화면으로 보내고, 저장된 불투명도와 2D Gaussian 값에서 $\alpha_i$를 바로 얻는다.
-렌더링의 방향으로 보면 NeRF는 화면에서 장면으로 가는 ray casting이고, 3DGS는 장면에서 화면으로 가는 rasterization이다.[^survey]
+렌더링의 방향으로 보면 NeRF는 화면에서 장면으로 가는 ray casting이고, 3DGS는 장면에서 화면으로 가는 rasterization이다.
 NeRF에서 밀도와 구간 길이의 곱 $\sigma_i\delta_i$는 광학 깊이다.
 이 구간을 통과하는 비율은 $\exp(-\sigma_i\delta_i)$이고 남은 몫이 불투명도다.
 3DGS에서는 중심의 불투명도 $o_i$를 직접 학습한다.
@@ -292,7 +292,7 @@ D-SSIM은 국소 영역의 밝기, 대비, 구조를 비교하는 SSIM(structura
 
 Gradient descent는 Gaussian의 위치와 모양을 바꾸지만 개수는 그대로 둔다.
 3DGS는 주기적으로 화면에 투영된 중심 위치에 대한 손실 gradient의 크기를 확인한다.
-이 Gaussian이 보였던 여러 카메라 뷰에서 이 값이 평균적으로 크면, 위치를 조정할 필요가 큰 Gaussian으로 보고 크기에 따라 복제하거나 분할한다.[^3dgs]
+이 Gaussian이 보였던 여러 카메라 뷰에서 이 값이 평균적으로 크면, 위치를 조정할 필요가 큰 Gaussian으로 보고 크기에 따라 복제하거나 분할한다.
 이를 포함해 공간에 놓는 Gaussian의 개수를 조절하는 절차를 *adaptive density control*이라 한다.
 
 <Figure src={cloneSplit.src} alt="검은 윤곽과 녹색 Gaussian을 비교한 두 행의 그림. 윗줄의 작은 Gaussian은 복제되고 아랫줄의 큰 Gaussian은 작은 둘로 나뉜다. 최적화를 계속하면 두 경우 모두 녹색 영역이 윤곽에 가까워진다." caption="검은 선은 복원할 형상의 윤곽이다. 윗줄에서는 작은 Gaussian이 닿지 않는 부분이 있어 같은 크기의 복제본을 추가한다(clone). 아랫줄에서는 큰 Gaussian이 윤곽 밖까지 덮으므로 작은 둘로 바꾼다(split). 오른쪽 열은 추가 최적화까지 마친 결과다." source="Kerbl et al. (2023), Figure 4 · CC BY 4.0" />
@@ -305,7 +305,7 @@ Gradient descent는 Gaussian의 위치와 모양을 바꾸지만 개수는 그�
 필요한 Gaussian은 최적화가 불투명도를 다시 올리고, 나머지는 투명하게 남아 지워진다.
 카메라 근처에 불필요한 Gaussian이 늘어나는 것을 막는 장치다.
 
-원논문에서 복원한 실제 장면은 Gaussian 약 100만~500만 개로 표현되었다.[^3dgs]
+원논문에서 복원한 실제 장면은 Gaussian 약 100만~500만 개로 표현되었다.
 
 <Video src="https://www.youtube.com/watch?v=T_kXY43VZnk" caption="3DGS 저자들(Inria GraphDeco)이 공식 프로젝트 페이지에 공개한 소개 영상, 약 5분. 방법 개요, 최적화 중의 Gaussian 시각화, 실시간 렌더링 결과, 기존 방법과의 비교 순서로 이어진다." />
 
@@ -319,7 +319,7 @@ Novel view synthesis는 보통 사진 일부를 학습에서 빼 두고, 그 카
 - LPIPS(learned perceptual image patch similarity): 사전학습한 신경망의 feature 사이 거리로 잰 지각적 차이다. 사람의 유사도 판단 데이터로 타당성을 검증했고, 낮을수록 좋다.[^lpips]
 
 여기에 학습 시간, 렌더링 속도(fps), 저장 용량을 함께 본다.
-다음 표는 3DGS 논문이 Mip-NeRF 360 데이터셋에서 보고한 값이다.[^3dgs]
+다음 표는 3DGS 논문이 Mip-NeRF 360 데이터셋에서 보고한 값이다.
 Mip-NeRF 360은 이 데이터셋을 함께 제시한 NeRF 계열 방법으로, 여기서는 비교 대상이다.[^mipnerf360]
 3DGS 수치는 30,000회 최적화한 설정이다.
 Mip-NeRF 360의 세 화질 지표는 그 방법의 원논문에서 인용한 값이고, 3DGS의 화질 지표는 3DGS 저자들이 측정한 값이다.
@@ -337,7 +337,7 @@ Mip-NeRF 360의 세 화질 지표는 그 방법의 원논문에서 인용한 값
 그 대신 3DGS가 저장하는 장면은 약 85배 크다($734/8.6$, 계산값).
 
 메모리는 3DGS의 가장 분명한 비용이다.
-학습한 장면은 큰 경우 수백 MB이고, 원논문의 구현은 큰 장면을 학습할 때 GPU 메모리를 20GB 넘게 쓴다.[^3dgs]
+학습한 장면은 큰 경우 수백 MB이고, 원논문의 구현은 큰 장면을 학습할 때 GPU 메모리를 20GB 넘게 쓴다.
 화질에도 한계가 있다.
 관측이 부족한 영역에는 artifact가 남고, 길게 늘어진 Gaussian이 보이기도 한다.
 
@@ -360,7 +360,7 @@ DUSt3R 논문은 시점이 적거나, 보는 방향에 따라 겉모습이 크�
 
 ### 4-1. 이미지 쌍에서 카메라 추정
 
-DUSt3R는 카메라 정보를 주지 않아도 사진 두 장에서 각 픽셀에 보이는 점의 3D 위치를 예측한다.[^dust3r]
+DUSt3R는 카메라 정보를 주지 않아도 사진 두 장에서 각 픽셀에 보이는 점의 3D 위치를 예측한다.
 출력은 pointmap이다.
 Pointmap은 이미지의 픽셀마다 그 픽셀에 보이는 3D 점의 좌표를 담은 $W\times H\times3$ 배열이다.
 DUSt3R는 두 이미지의 pointmap $X^{1,1}$, $X^{2,1}$을 모두 첫 이미지의 카메라 좌표계로 낸다.
@@ -374,7 +374,7 @@ Pointmap의 각 점을 카메라로 투영하면 자기 픽셀에 떨어져야 �
 예를 들어 이미지 중심에서 오른쪽으로 100픽셀 떨어진 픽셀의 점이 $(x,y,z)=(0.5,\,0,\,2.5)$라면, 투영 관계 $100=f\times0.5/2.5$에서 $f=500$픽셀이다.
 두 카메라의 상대 pose를 구하는 한 방법은 사진 순서를 뒤집어 모델을 한 번 더 호출하는 것이다.
 그러면 첫 사진의 각 픽셀에 대해 첫 카메라 기준 좌표 $X^{1,1}$과 둘째 카메라 기준 좌표 $X^{1,2}$를 모두 얻는다.
-같은 픽셀에서 나온 점끼리 짝지은 뒤 두 예측의 배율 차이까지 고려해 정렬하면, 첫 좌표계를 둘째 좌표계에 맞추는 회전과 상대적 이동을 구할 수 있다.[^dust3r]
+같은 픽셀에서 나온 점끼리 짝지은 뒤 두 예측의 배율 차이까지 고려해 정렬하면, 첫 좌표계를 둘째 좌표계에 맞추는 회전과 상대적 이동을 구할 수 있다.
 
 DUSt3R는 쌍 단위로 동작한다.
 이미지가 여러 장이면 여러 쌍의 pointmap을 따로 예측한 뒤, 이들을 한 좌표계로 맞추는 global alignment 최적화를 따로 돌린다.
@@ -382,7 +382,7 @@ VGGT 논문의 측정으로 이 정렬에는 장면당 대개 10초 넘게 걸�
 
 ### 4-2. 여러 카메라의 동시 추정
 
-VGGT는 이미지 한 장부터 수백 장까지를 한 번에 받아, 카메라의 내부·외부 파라미터, depth map, point map, 점 추적(track)을 한 번의 순전파로 예측한다.[^vggt]
+VGGT는 이미지 한 장부터 수백 장까지를 한 번에 받아, 카메라의 내부·외부 파라미터, depth map, point map, 점 추적(track)을 한 번의 순전파로 예측한다.
 점 추적은 한 이미지에서 고른 query 점이 다른 이미지들의 어느 2D 위치에 있는지를 내는 출력이다.
 DUSt3R처럼 3D 출력은 모두 첫 카메라의 좌표계로 표현한다.
 
@@ -392,7 +392,7 @@ DUSt3R처럼 3D 출력은 모두 첫 카메라의 좌표계로 표현한다.
 ### 4-3. 두 사진에서 Gaussian 예측
 
 두 번째 갈래는 장면별 최적화를 없앤다.
-pixelSplat은 이미지 두 장과 그 카메라 파라미터를 받아, 장면의 3D Gaussian을 한 번의 순전파로 예측한다.[^pixelsplat]
+pixelSplat은 이미지 두 장과 그 카메라 파라미터를 받아, 장면의 3D Gaussian을 한 번의 순전파로 예측한다.
 카메라 파라미터가 입력으로 필요하므로 이 갈래는 SfM 같은 pose 추정 단계를 없애지 않는다.
 
 pixelSplat은 픽셀마다 Gaussian을 예측한다(pixel-aligned).
@@ -404,7 +404,7 @@ pixelSplat의 encoder는 픽셀마다 다른 이미지의 epipolar line 위 점�
 SfM으로 얻은 pose는 장면마다 배율이 임의로 정해지므로, 이 장치는 예측 깊이를 입력 pose와 같은 배율로 맞추는 역할도 한다.
 
 학습 때는 동영상의 두 프레임에서 Gaussian을 예측하고, 그 Gaussian을 다른 프레임의 카메라로 렌더링한다.
-렌더링한 색과 실제 프레임이 일치하도록 픽셀 오차와 지각적 오차를 줄인다.[^pixelsplat]
+렌더링한 색과 실제 프레임이 일치하도록 픽셀 오차와 지각적 오차를 줄인다.
 그런데 깊이 구간을 이산적으로 뽑는 선택 자체에는 gradient를 흘릴 수 없다.
 pixelSplat은 뽑힌 구간의 확률에 비례하도록 Gaussian의 불투명도를 정한다.
 그 위치의 Gaussian을 더 불투명하게 했을 때 렌더링 오차가 줄면, 같은 갱신이 그 깊이를 다시 뽑을 확률도 높인다.
@@ -420,7 +420,7 @@ pixelSplat은 두 사진에 보인 부분을 복원하며, 원논문은 어느 �
 | pixelSplat | 이미지 쌍 | 입력으로 필요 | 없음 | 3D Gaussian |
 
 카메라 예측과 장면별 최적화는 함께 쓸 수 있다.
-VGGT 논문은 VGGT의 카메라 예측에서 출발해 bundle adjustment를 더 돌리면 카메라 정확도가 크게 오른다고 보고한다.[^vggt]
+VGGT 논문은 VGGT의 카메라 예측에서 출발해 bundle adjustment를 더 돌리면 카메라 정확도가 크게 오른다고 보고한다.
 
 [^survey]: Chen, G., & Wang, W. (2026). A Survey on 3D Gaussian Splatting. *ACM Computing Surveys*, 58(12), 1–39. [논문](https://arxiv.org/abs/2401.03890).
 [^colmap]: Schönberger, J. L., & Frahm, J.-M. (2016). Structure-from-Motion Revisited. *CVPR*. [논문](https://openaccess.thecvf.com/content_cvpr_2016/html/Schonberger_Structure-From-Motion_Revisited_CVPR_2016_paper.html).
