@@ -28,7 +28,6 @@ DDPM에서 데이터에 noise를 더할 때와 시간 방향이 반대다.
 Velocity는 score와 맡는 일이 다르다.
 Score는 나침반처럼 density가 커지는 방향을 가리킬 뿐이고, 그 방향으로 얼마나 갈지는 noise schedule과 sampler가 정한다.
 Velocity는 그 시각 그 위치의 표본이 움직일 방향과 빠르기를 함께 정하므로, 표본은 그대로 따라가기만 하면 된다.
-[스탠퍼드 CME 296의 비교](https://cme296.stanford.edu/slides/spring26-cme296-lecture3.pdf#page=19)는 score를 나침반에, velocity를 고속도로에 견준다.
 
 Flow matching은 velocity보다 경로를 먼저 정한다.
 Noise $z$ 하나와 데이터 $y$ 하나를 독립으로 뽑아 직선으로 잇자.
@@ -81,7 +80,6 @@ $$
 확률 질량이 생기거나 사라지지 않고 옮겨지기만 한다는 질량 보존의 식이다.
 1차원에서는 우변이 $-\partial(p_tu_t)/\partial x$다.
 어떤 짧은 구간에서 오른쪽 끝으로 나가는 흐름이 왼쪽 끝으로 들어오는 흐름보다 크면, 그 구간의 확률은 줄어든다.
-[스탠퍼드 CME 296의 그림](https://cme296.stanford.edu/slides/spring26-cme296-lecture3.pdf#page=28)은 작은 상자에 드나드는 화살표로 이 식의 양변을 설명한다.
 표본 하나가 $dx_t/dt=u_t(x_t)$를 따라 움직인다는 것과 분포 $p_t$가 이 식을 만족한다는 것은 같은 일을 두 관점에서 적은 것이다.
 
 문제는 $u_t(x)$를 계산할 수 없다는 점이다.

@@ -7,9 +7,11 @@ order: 3
 import mmditBlock from "./assets/week10-mmdit-block.png";
 import ditBlock from "./assets/week10-dit-block.png";
 
-Latent diffusion에서 denoiser는 noise가 섞인 latent와 시간, 조건을 받아 sampler에 필요한 예측을 만든다.[^survey]
-Diffusion Transformer(DiT)는 U-Net 대신 Transformer로 이 예측을 수행한다.[^dit]
-DiT 연구진은 이미지를 압축한 latent를 patch로 나누고, patch 크기와 Transformer의 규모가 계산량과 이미지 품질을 어떻게 바꾸는지 비교했다.
+Latent diffusion에서 noise를 예측하는 신경망을 denoiser라 한다.[^survey]
+Stable Diffusion의 denoiser는 U-Net이다.
+Diffusion Transformer(DiT)는 이 자리에 U-Net 대신 Transformer를 쓴다.[^dit]
+Latent를 작은 patch로 잘라 token의 열로 만들고, Transformer block을 쌓아 noise를 예측한다.
+Stable Diffusion 3와 FLUX.1, Sora 같은 이후의 이미지·영상 생성 모델이 이 구조를 쓴다.
 
 ## 1. U-Net에서 Transformer로
 
@@ -43,7 +45,6 @@ $$
 예를 들어 $32\times32\times4$ latent에 $2\times2$ patch를 쓰면, patch 하나는 $2\times2\times4=16$개의 값을 갖는다.
 전체 patch는 $16\times16=256$개다.
 DiT는 모든 patch에 같은 학습 가능한 선형 투영을 적용한다.
-[스탠퍼드 CME 296의 patch 투영 그림](https://cme296.stanford.edu/slides/spring26-cme296-lecture5.pdf#page=80)에서 왼쪽 사각형은 채널까지 포함한 patch 하나이고, 오른쪽 세로 막대는 이 patch에서 얻은 token 하나다.
 이 예에서는 16개 값이 hidden dimension $D$인 벡터 하나로 바뀐다.
 그 결과 Transformer에 들어가는 배열의 크기는 $N\times D$다.
 
@@ -106,7 +107,6 @@ $h$는 token의 hidden vector, $\odot$는 원소별 곱이다.
 adaLN은 조건에 따라 각 hidden 차원을 얼마나 키우고 옮길지 바꾼다.
 그래서 같은 token도 시간과 class에 따라 다르게 처리된다.
 직관적으로는 noise가 많은 초반에 전체 구도에 관한 차원을 키우고, noise가 거의 없는 막바지에 털의 결 같은 세부에 관한 차원을 키우는 조절을 떠올리면 된다.
-[스탠퍼드 CME 296의 그림](https://cme296.stanford.edu/slides/spring26-cme296-lecture5.pdf#page=58)은 hidden vector의 차원마다 색, 모양, 세부 질감 같은 역할이 있다고 가정하고 이 조절을 설명한다.
 여기의 $\beta$는 diffusion noise schedule의 $\beta_t$와 다른 값이다.
 
 ### 3-2. AdaLN-Zero와 residual gate
@@ -188,8 +188,6 @@ Improved DDPM과 DiT는 noise 예측은 제곱 오차로만, 분산은 변분 �
 이 출력은 완성된 이미지가 아니라 latent 위의 예측이다.
 Sampler가 이 예측으로 noise가 조금 더 적은 latent를 만들고, 다음 시간 단계에서 같은 DiT를 다시 호출한다.
 반복이 끝난 latent는 autoencoder의 decoder가 이미지로 바꾼다.
-[스탠퍼드 CME 296의 end-to-end 예](https://cme296.stanford.edu/slides/spring26-cme296-lecture5.pdf#page=77)는 noisy latent를 뽑는 데서 decoder로 이미지를 얻기까지 이 과정을 한 장씩 따라간다.
-그 예의 DiT는 noise 대신 velocity를 예측한다.
 
 ## 5. 계산량과 생성 품질
 
@@ -251,7 +249,7 @@ Stable Diffusion 3 연구의 multimodal diffusion transformer(MMDiT)는 이미�
 이렇게 두 종류의 token이 각자의 가중치를 쓰는 block을 double-stream이라 부른다.
 두 종류의 token을 이어 붙여 같은 가중치로 처리하는 block은 single-stream이다.
 FLUX.1은 double-stream block을 먼저 쌓고 그 뒤에 single-stream block 38개를 둔다.
-[스탠퍼드 CME 296의 연표](https://cme296.stanford.edu/slides/spring26-cme296-lecture5.pdf#page=137)는 최근 모델들을 single-stream, double-stream, 둘을 섞은 구성으로 나누어 보여 준다.
+최근 모델들은 single-stream만 쓰는 구성, double-stream만 쓰는 구성, 둘을 섞은 구성으로 나뉜다.
 
 Stable Diffusion 3는 학습 방식도 바꿨다.
 원래 DiT는 latent에 섞은 noise를 예측하지만, Stable Diffusion 3는 rectified flow로 학습한다.[^rf]
