@@ -222,7 +222,7 @@ Transformer block(아래 표의 Tr)은 self-attention, cross-attention, feed-for
 Text encoder도 이미 학습된 CLIP에서 가져와 고정하므로, 이 단계에서 가중치가 바뀌는 것은 U-Net뿐이다.
 학습의 한 step은 다음 차례로 진행된다.
 
-1. VAE encoder가 학습 이미지 $x$ ($512\times512\times3$)를 latent ($64\times64\times4$)로 바꾸고, 여기에 0.18215를 곱한 것을 $z_0$로 쓴다.
+1. VAE encoder가 학습 이미지 $x$ ($512\times512\times3$)를 latent ($64\times64\times4$)로 바꾸고, 여기에 정해 둔 scaling 값을 곱한 것을 $z_0$로 쓴다.
 2. Text encoder가 이미지의 설명문을 text encoding $c$ ($77\times768$)로 바꾼다. 이때 열 번에 한 번꼴로는 설명문을 비운 채로 넣는다.
 3. 1부터 1,000 사이에서 시간 $t$를 하나 뽑고, noise $\epsilon$ ($64\times64\times4$)을 표준 Gaussian에서 뽑는다.
 4. $z_t=\sqrt{\bar\alpha_t}z_0+\sqrt{1-\bar\alpha_t}\epsilon$ ($64\times64\times4$)을 만든다.
@@ -233,139 +233,252 @@ Text encoder도 이미 학습된 CLIP에서 가져와 고정하므로, 이 단�
 같은 U-Net이 조건이 있는 예측과 조건이 없는 예측을 모두 배운다.
 U-Net은 한 step에 한 번만 호출하고, sampler는 학습에 쓰이지 않는다.
 
-1번에서 곱하는 0.18215는 latent의 크기를 noise의 크기에 맞추는 값이다.
-VAE를 학습할 때 KL penalty를 아주 약하게 걸기 때문에, encoder가 내는 latent는 표준편차가 1이 아니라 5.5쯤 된다.
-그런데 4번에서 섞는 noise는 표준편차가 1이고, $\bar\alpha_t$의 schedule도 데이터의 크기가 그와 비슷하다고 보고 정한 것이다.
-Latent가 그보다 훨씬 크면 같은 시간 $t$에서도 noise가 덜 섞인 셈이 되어, 마지막 시간에도 원본이 꽤 남는다.
-그래서 표준편차의 역수인 0.18215를 곱해 latent의 표준편차를 1 근처로 맞춘다.
-이 값은 학습되는 가중치가 아니라 U-Net 학습을 시작할 때 한 번 재어 고정한 수다.
+1번에서 곱하는 scaling 값은 latent의 크기를 noise의 크기에 맞추는 상수다.
+VAE를 학습할 때 KL penalty를 아주 약하게 걸기 때문에, encoder가 내는 latent는 표준편차가 1보다 훨씬 크다.
+그런데 4번에서 섞는 noise는 표준편차가 1이어서, latent가 그보다 훨씬 크면 같은 시간 $t$에서도 noise가 덜 섞인 셈이 된다.
+그래서 상수를 곱해 latent의 표준편차를 1 근처로 맞춘다.
+이 값은 학습되는 가중치가 아니라 고정된 수다.
 
 ### 2-4. 생성
 
 생성에는 VAE encoder를 쓰지 않는다.
-문장 하나로 이미지 한 장을 만드는 과정은 다음과 같다.<Sidenote>아래 차례는 Diffusers의 [Stable Diffusion pipeline 코드](https://github.com/huggingface/diffusers/blob/v0.35.1/src/diffusers/pipelines/stable_diffusion/pipeline_stable_diffusion.py)를 따른 것이다. 이 구현의 기본값은 걸음 수 50, guidance scale 7.5이고, 3번의 두 예측은 입력 둘을 한 batch로 묶어 U-Net을 한 번 실행해 얻는다.</Sidenote>
+문장 하나로 이미지 한 장을 만드는 과정은 다음과 같다.<Sidenote>아래 차례는 Diffusers의 [Stable Diffusion pipeline 코드](https://github.com/huggingface/diffusers/blob/v0.35.1/src/diffusers/pipelines/stable_diffusion/pipeline_stable_diffusion.py)를 따른 것이다. 이 구현의 기본값은 step 수 50, guidance scale 7.5이고, 3번의 두 예측은 입력 둘을 한 batch로 묶어 U-Net을 한 번 실행해 얻는다.</Sidenote>
 
 1. Text encoder가 prompt를 text encoding $c$ ($77\times768$)로 바꾼다. 빈 문장도 같은 방법으로 $\varnothing$ ($77\times768$)으로 바꾼다. 이 계산은 처음에 한 번만 한다.
 2. 표준 Gaussian에서 latent $z_T$ ($64\times64\times4$)를 뽑는다.
 3. U-Net을 두 번 호출한다. 같은 latent와 시간에 한 번은 $c$를, 한 번은 $\varnothing$을 넣어 $\epsilon_c$와 $\epsilon_u$ (각각 $64\times64\times4$)를 얻는다.
 4. 두 예측을 $\epsilon_{\mathrm{cfg}}=\epsilon_u+s(\epsilon_c-\epsilon_u)$ ($64\times64\times4$)로 결합한다.
 5. Sampler가 현재 latent와 $\epsilon_{\mathrm{cfg}}$로 다음 latent ($64\times64\times4$)를 계산한다.
-6. 3번부터 5번까지를 정해 둔 걸음 수만큼 되풀이해 $z_0$ ($64\times64\times4$)를 얻는다.
-7. $z_0$를 0.18215로 나눈 뒤 VAE decoder에 넣어 이미지 ($512\times512\times3$)를 얻는다.
+6. 3번부터 5번까지를 정해 둔 step 수만큼 되풀이해 $z_0$ ($64\times64\times4$)를 얻는다.
+7. $z_0$를 학습할 때 곱한 scaling 값으로 나눈 뒤 VAE decoder에 넣어 이미지 ($512\times512\times3$)를 얻는다.
 
-걸음 수가 50이면 U-Net을 100번 호출하고, text encoder와 VAE decoder는 한 번씩만 호출한다.
+Step 수가 50이면 U-Net을 100번 호출하고, text encoder와 VAE decoder는 한 번씩만 호출한다.
 되풀이하는 계산이 모두 $64\times64\times4$ 크기에서 이루어지는 것이 latent diffusion이 비용을 줄이는 방식이다.
 학습은 1,000개의 시간으로 했지만 생성은 그 가운데 일부만 방문하며, 어느 시간을 방문할지는 sampler가 정한다.
 
-## 3. 이미지 조건을 쓰는 생성
+## 3. 이미지 편집
 
-### 3-1. Image-to-image와 noise 수준
+여기서 다루는 방법은 모두 문장과 함께 이미지를 입력으로 받는다.
+원본을 바꾼다는 점에서는 이미지 편집이고, 이미지를 조건으로 주는 생성이라는 관점에서도 볼 수 있다.
 
-Text-to-image는 임의의 noise와 텍스트에서 새 이미지를 만든다.
-반면 image-to-image의 목표는 기존 이미지의 구도나 내용을 남기면서 일부만 바꾸는 것이다.
-한 가지 방법은 encoder로 기존 이미지를 latent $z_{\mathrm{in}}$으로 바꾼 뒤, 선택한 단계 $t_0$의 noise 수준에 맞춰 원본 latent와 noise를 섞은 상태에서 denoising을 시작하는 것이다.
+### 3-1. Image-to-image
+
+Text-to-image는 noise와 문장만으로 새 이미지를 만든다.
+Image-to-image는 이미 있는 이미지를 받아, 구도나 내용은 남기고 일부만 바꾼다.
+가장 간단한 방법은 생성의 출발점을 바꾸는 것이다.
+Text-to-image는 순수한 noise인 latent $z_T$에서 출발한다.
+Image-to-image는 원본 이미지의 latent에 noise를 섞은 것에서 출발한다.
+Noise는 픽셀이 아니라 latent에 섞으며, 그 뒤의 계산도 모두 latent space에서 한다.
+
+<figure class="lecture-figure lecture-figure--wide">
+<svg viewBox="0 0 900 244" role="img" aria-label="위쪽은 text-to-image다. 순수한 noise인 64×64×4 latent z_T에서 출발해 문장을 조건으로 시간 T에서 0까지 denoising하여 64×64×4 latent z_0를 얻고, VAE decoder로 512×512×3 이미지를 만든다. 아래쪽은 image-to-image다. 512×512×3 원본 이미지를 VAE encoder로 64×64×4 latent z_in으로 바꾸고, 시간 t_0만큼 noise를 섞어 64×64×4 latent z_t0를 만든다. 여기서 문장을 조건으로 시간 t_0에서 0까지 denoising하여 z_0를 얻고, VAE decoder로 512×512×3 이미지를 만든다. noise를 섞는 일과 denoising은 모두 latent space에서 일어난다." xmlns="http://www.w3.org/2000/svg" font-family="ui-sans-serif, system-ui, sans-serif">
+<defs><marker id="w10c5-k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0f172a"/></marker></defs>
+<text x="10" y="20" text-anchor="start" font-size="14" fill="#0f172a" font-weight="600">Text-to-image</text>
+<path d="M490 62 H598" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10c5-k)"/>
+<path d="M700 62 H788" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10c5-k)"/>
+<rect x="390" y="44" width="100" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="440" y="66" text-anchor="middle" font-size="12" fill="#0f172a">64×64×4</text>
+<rect x="600" y="44" width="100" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="650" y="66" text-anchor="middle" font-size="12" fill="#0f172a">64×64×4</text>
+<rect x="790" y="44" width="100" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="840" y="66" text-anchor="middle" font-size="12" fill="#0f172a">512×512×3</text>
+<text x="440" y="36" text-anchor="middle" font-size="11" fill="#64748b">z<tspan dy="3" font-size="8">T</tspan><tspan dy="-3">: 순수한 noise</tspan></text>
+<text x="650" y="36" text-anchor="middle" font-size="11" fill="#64748b">z₀</text>
+<text x="840" y="36" text-anchor="middle" font-size="11" fill="#64748b">생성한 이미지</text>
+<text x="545" y="54" text-anchor="middle" font-size="11" fill="#2a78d6">Denoising T → 0</text>
+<text x="545" y="78" text-anchor="middle" font-size="11" fill="#64748b">문장이 조건</text>
+<text x="745" y="54" text-anchor="middle" font-size="11" fill="#2a78d6">VAE decoder</text>
+<text x="10" y="132" text-anchor="start" font-size="14" fill="#0f172a" font-weight="600">Image-to-image</text>
+<path d="M110 182 H198" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10c5-k)"/>
+<path d="M300 182 H388" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10c5-k)"/>
+<path d="M490 182 H598" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10c5-k)"/>
+<path d="M700 182 H788" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10c5-k)"/>
+<rect x="10" y="164" width="100" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="60" y="186" text-anchor="middle" font-size="12" fill="#0f172a">512×512×3</text>
+<rect x="200" y="164" width="100" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="250" y="186" text-anchor="middle" font-size="12" fill="#0f172a">64×64×4</text>
+<rect x="390" y="164" width="100" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="440" y="186" text-anchor="middle" font-size="12" fill="#0f172a">64×64×4</text>
+<rect x="600" y="164" width="100" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="650" y="186" text-anchor="middle" font-size="12" fill="#0f172a">64×64×4</text>
+<rect x="790" y="164" width="100" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="840" y="186" text-anchor="middle" font-size="12" fill="#0f172a">512×512×3</text>
+<text x="60" y="156" text-anchor="middle" font-size="11" fill="#64748b">원본 이미지</text>
+<text x="250" y="156" text-anchor="middle" font-size="11" fill="#64748b">z<tspan dy="3" font-size="8">in</tspan><tspan dy="-3">: 원본의 latent</tspan></text>
+<text x="440" y="156" text-anchor="middle" font-size="11" fill="#64748b">z<tspan dy="3" font-size="8">t₀</tspan><tspan dy="-3">: 원본 + noise</tspan></text>
+<text x="650" y="156" text-anchor="middle" font-size="11" fill="#64748b">z₀</text>
+<text x="840" y="156" text-anchor="middle" font-size="11" fill="#64748b">바뀐 이미지</text>
+<text x="155" y="174" text-anchor="middle" font-size="11" fill="#2a78d6">VAE encoder</text>
+<text x="345" y="174" text-anchor="middle" font-size="11" fill="#64748b">noise 섞기</text>
+<text x="345" y="198" text-anchor="middle" font-size="11" fill="#64748b">시간 t₀만큼</text>
+<text x="545" y="174" text-anchor="middle" font-size="11" fill="#2a78d6">Denoising t₀ → 0</text>
+<text x="545" y="198" text-anchor="middle" font-size="11" fill="#64748b">문장이 조건</text>
+<text x="745" y="174" text-anchor="middle" font-size="11" fill="#2a78d6">VAE decoder</text>
+<rect x="182" y="132" width="536" height="86" rx="6" fill="none" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="5 4"/>
+<text x="450" y="232" text-anchor="middle" font-size="12" fill="#64748b" font-weight="600">latent space</text>
+</svg>
+<figcaption>Text-to-image와 image-to-image의 출발점. 상자는 배열의 크기, 화살표는 연산이다. 파란 글자는 학습된 신경망을 쓰는 연산이다.</figcaption>
+</figure>
+
+먼저 VAE encoder로 원본 이미지($512\times512\times3$)를 latent $z_{\mathrm{in}}$($64\times64\times4$)으로 바꾼다.
+그리고 시간 $t_0$를 하나 골라, 학습할 때와 같은 식으로 그 시간에 해당하는 만큼 noise를 섞는다.
 
 $$
 z_{t_0}=\sqrt{\bar\alpha_{t_0}}z_{\mathrm{in}}+\sqrt{1-\bar\alpha_{t_0}}\epsilon,
 \qquad \epsilon\sim\mathcal{N}(0,I).
 $$
 
-그다음 sampler는 텍스트 조건을 받은 모델의 예측으로 $z_{t_0}$에서 noise가 낮은 단계로 이동한다.
-마지막 latent는 decoder가 이미지로 바꾼다.
-이 방법은 원본 정보가 남은 상태에서 시작하므로, 완전히 새로운 noise에서 생성할 때보다 결과가 원본을 더 닮을 수 있다.
-SDEdit은 입력에 noise를 넣은 뒤 학습된 diffusion prior로 denoising하는 이 접근을 연속 시간 SDE(stochastic differential equation)의 틀에서 제안했다.[^sdedit]
-앞의 식은 같은 생각을 latent DDPM의 표기로 쓴 것이다.
+여기서부터는 text-to-image의 생성과 같다.
+문장을 조건으로 $z_{t_0}$에서 $z_0$까지 denoising하고, VAE decoder로 이미지를 얻는다.
+출발점에 원본의 정보가 남아 있으므로 결과가 원본을 닮는다.
+이 방법은 SDEdit이 제안했다.[^sdedit]
+SDEdit은 연속 시간의 SDE(stochastic differential equation)로 적었고, 위의 식은 같은 방법을 latent와 DDPM의 표기로 옮긴 것이다.
 
-[SDEdit 저자들의 예시 모음](https://sde-image-editing.github.io/)에는 침대와 벽, 창을 몇 개의 색면으로 그린 입력에서 침실 사진을 만든 예가 있다.
-두 출력은 침대와 벽, 창의 위치를 따르면서도 침구와 창밖 모습은 서로 다르게 채웠다.
-일반적으로 시작할 때 noise를 적게 넣으면 입력의 구도가 많이 남고, 많이 넣으면 건물이나 가구의 배치까지 달라질 수 있다.
-즉 이 방법은 원본을 얼마나 남길지와 얼마나 바꿀지를 noise 수준 하나로 함께 정한다.
-SDEdit 원논문은 바꾸지 않을 영역을 mask로 지정하는 변형도 제시했지만, 바꿀 영역 안에서는 여전히 이 값 하나가 둘을 함께 정한다.
-그래서 구도는 지키면서 원하는 변화만 강하게 주기 어렵다.
+### 3-2. InstructPix2Pix
 
-### 3-2. 편집 지시와 학습 데이터
+InstructPix2Pix는 두 가지를 바꿨다.[^instructpix]
+원본 이미지를 출발점에 섞지 않고, 조건으로 따로 넣는다.
+문장도 결과를 묘사하는 설명 대신, 무엇을 바꿀지 말하는 편집 지시를 받는다.
+예를 들어, “밤의 거리”는 결과의 설명이고, “낮 사진을 밤으로 바꿔 줘”는 편집 지시다.
+그래서 조건이 둘이다.
+이미지 조건은 원본 이미지의 latent이고, 텍스트 조건은 편집 지시의 text encoding이다.
+InstructPix2Pix는 이렇게 동작하도록 Stable Diffusion을 미세조정한 모델이다.
+미세조정에는 `(원본 이미지, 지시, 편집된 이미지)`의 세 가지가 짝지어진 데이터가 필요하다.
+그런데 같은 장면을 지시대로 바꾸기 전과 후의 사진 쌍은 구하기 어렵다.
+그래서 연구진은 이 데이터를 생성 모델로 만들었다.
 
-InstructPix2Pix는 원본 이미지를 출발점에 섞지 않고 따로 조건으로 받으며, 텍스트도 결과 설명 대신 편집 지시로 받는다.
-“밤의 거리”는 결과 이미지의 설명이다.
-“낮 사진을 밤으로 바꿔 줘”는 입력 이미지에 대해 수행할 **편집 지시**다.
-InstructPix2Pix는 원본 이미지와 편집 지시를 함께 받아 편집 결과를 생성하도록 Stable Diffusion을 미세조정한다.[^instructpix]
-이렇게 학습하려면 `(원본 이미지, 지시, 편집된 이미지)` 세 가지를 짝지은 데이터가 필요하다.
-아무 이미지 두 장을 모아서는 지시에 맞는 한 장면의 전후 관계를 얻기 어렵다.
+<Figure src={instructPix2Pix.src} alt="왼쪽은 GPT-3가 원본 설명으로 편집 지시와 변경된 설명을 만들고 Stable Diffusion과 Prompt-to-Prompt가 전후 이미지 쌍을 만드는 과정이다. 오른쪽은 입력 이미지와 지시를 InstructPix2Pix에 넣어 편집된 이미지를 얻는 예다." caption="왼쪽은 합성 학습 데이터 생성, 오른쪽은 학습된 모델의 편집 예시다." source="Brooks et al. (2023), Figure 2" wide />
 
-<Figure src={instructPix2Pix.src} alt="왼쪽은 GPT-3가 원본 설명으로 편집 지시와 변경된 설명을 만들고 Stable Diffusion과 Prompt-to-Prompt가 전후 이미지 쌍을 만드는 과정이다. 오른쪽은 입력 이미지와 지시를 InstructPix2Pix에 넣어 편집된 이미지를 얻는 예다." caption="왼쪽은 합성 학습 데이터 생성, 오른쪽은 학습된 모델의 편집 예시다. 데이터 생성에 쓴 GPT-3와 Prompt-to-Prompt를 사용자의 이미지마다 다시 실행하는 구조는 아니다." source="Brooks et al. (2023), Figure 2 · CC BY 4.0" wide />
+1. 지시를 만든다. 사람이 쓴 예시 700개로 GPT-3를 미세조정해, 이미지 설명 하나를 주면 편집 지시와 편집 후의 설명을 내게 했다. 예를 들어 “말을 타는 소녀의 사진”을 주면 “소녀가 용을 타게 해 줘”라는 지시와 “용을 타는 소녀의 사진”이라는 설명을 낸다.
+2. 이미지 쌍을 만든다. 편집 전의 설명과 편집 후의 설명으로 Stable Diffusion이 이미지를 한 장씩 생성한다.
+3. 걸러 낸다. CLIP으로 점수를 매겨, 두 이미지가 너무 달라졌거나 바뀐 내용이 지시와 맞지 않는 쌍을 버린다.
 
-[원논문](https://arxiv.org/abs/2211.09800)은 이 그림을 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)으로 공개했다.
-연구진은 사람이 작성한 예시로 GPT-3를 미세조정했다.
-그리고 이 GPT-3로 이미지 설명에서 편집 지시와 편집 후 설명을 생성했다.
-원논문의 예에서 GPT-3는 “말을 타는 소녀의 사진”이라는 설명에서 “소녀가 용을 타게 해 줘”라는 지시와 “용을 타는 소녀의 사진”이라는 결과 설명을 만든다.
+2번에서 두 문장으로 따로 생성하면 소녀도 배경도 서로 다른 사진이 나온다.
+그래서 Prompt-to-Prompt를 함께 쓴다.[^prompt2prompt]
+Prompt-to-Prompt는 첫 이미지를 생성할 때의 cross-attention map을 둘째 이미지를 생성할 때 다시 써서, 바뀌지 않는 부분의 배치를 같게 만든다.
+3번에서 걸러 낸 뒤에도 지시와 상관없는 차이가 남은 쌍이 있다.
 
-이어서 연구진은 두 설명을 Stable Diffusion과 Prompt-to-Prompt에 넣어 편집 전후의 합성 이미지 쌍을 만든다.
-Prompt-to-Prompt는 원본 설명으로 생성할 때의 cross-attention map을 편집본 생성의 일부 단계와 token에 재사용해, 바뀌지 않은 내용의 배치를 보존한다.[^prompt2prompt]
-연구진은 이렇게 만든 후보 쌍을 CLIP 기반 점수로 걸러, 두 이미지가 지나치게 달라졌거나 지시와 다른 변화가 일어난 쌍을 뺀다.
-이 검사를 통과한 이미지 쌍에도 지시와 무관한 변화가 남을 수 있다.
+이렇게 만든 데이터로 U-Net을 학습한다.
+원본 이미지를 $I$, 편집된 이미지를 $Y$, 지시를 $c$라 하자.
+학습과 생성에서 U-Net이 받는 것과 내는 것은 다음과 같다.
 
-### 3-3. 원본 이미지와 지시를 조건으로 학습
+| | 학습 | 생성 |
+|---|---|---|
+| $z_t$ ($64\times64\times4$) | 편집된 이미지의 latent $z_Y$에 noise를 섞은 것 | 순수한 noise $z_T$에서 출발해 step마다 바뀌는 latent |
+| 이미지 조건 $z_I$ ($64\times64\times4$) | 원본 이미지 $I$의 latent | 학습과 같음 |
+| 텍스트 조건 ($77\times768$) | 지시 $c$의 text encoding | 학습과 같음 |
+| 출력 ($64\times64\times4$) | Noise 예측. 섞은 noise와 비교해 손실을 구함 | Noise 예측. Sampler가 다음 step의 latent를 만드는 데 씀 |
 
-원본 이미지를 $I$, 편집된 정답 이미지를 $Y$, 지시 텍스트를 $c$라 하자.
-같은 encoder가 두 이미지를 latent $z_I=E(I)$와 $z_Y=E(Y)$로 바꾼다.
-학습 시 noise를 더하는 대상은 **편집된 정답** $z_Y$다.
-임의의 시간 $t$와 표준 Gaussian noise $\epsilon$을 뽑아 $z_t=\sqrt{\bar\alpha_t}z_Y+\sqrt{1-\bar\alpha_t}\epsilon$을 만든다.
-모델은 $z_t$, 시간, 원본 latent $z_I$, 지시 $c$를 보고 추가한 noise를 예측한다.
+<figure class="lecture-figure lecture-figure--wide">
+<svg viewBox="0 0 950 424" role="img" aria-label="위쪽은 학습이다. 512×512×3 편집된 이미지 Y를 VAE encoder로 64×64×4 latent z_Y로 바꾸고 noise를 섞어 64×64×4 latent z_t를 만든다. 여기에 이미지 조건을 채널 방향으로 이어 붙인 64×64×8 배열을 U-Net에 넣어 64×64×4 noise 예측을 얻고, 섞은 noise와 비교한다. 가운데는 학습과 생성에 똑같이 들어가는 두 조건이다. 512×512×3 원본 이미지 I를 VAE encoder로 바꾼 64×64×4 latent z_I가 이미지 조건이고, 지시 c의 77×768 text encoding은 cross-attention으로 U-Net에 들어간다. 아래쪽은 생성이다. 순수한 noise에서 출발한 64×64×4 latent z_t에 이미지 조건을 이어 붙여 64×64×8 배열을 만들고 U-Net으로 64×64×4 noise 예측을 얻는다. Sampler가 이 예측으로 다음 step의 latent를 만들며 이를 반복하고, 마지막 z_0를 VAE decoder로 512×512×3 편집 결과로 바꾼다." xmlns="http://www.w3.org/2000/svg" font-family="ui-sans-serif, system-ui, sans-serif">
+<defs><marker id="w10c7-k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0f172a"/></marker></defs>
+<text x="10" y="22" text-anchor="start" font-size="14" fill="#0f172a" font-weight="600">학습</text>
+<path d="M120 70 H198" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10c7-k)"/>
+<path d="M310 70 H388" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10c7-k)"/>
+<path d="M500 70 H598" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10c7-k)"/>
+<path d="M710 70 H808" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10c7-k)"/>
+<rect x="10" y="52" width="110" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="65" y="74" text-anchor="middle" font-size="12" fill="#0f172a">512×512×3</text>
+<rect x="200" y="52" width="110" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="255" y="74" text-anchor="middle" font-size="12" fill="#0f172a">64×64×4</text>
+<rect x="390" y="52" width="110" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="445" y="74" text-anchor="middle" font-size="12" fill="#0f172a">64×64×4</text>
+<rect x="600" y="52" width="110" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="655" y="74" text-anchor="middle" font-size="12" fill="#0f172a">64×64×8</text>
+<rect x="810" y="52" width="110" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="865" y="74" text-anchor="middle" font-size="12" fill="#0f172a">64×64×4</text>
+<text x="65" y="44" text-anchor="middle" font-size="11" fill="#64748b">편집된 이미지 Y</text>
+<text x="255" y="44" text-anchor="middle" font-size="11" fill="#64748b">z<tspan dy="3" font-size="8">Y</tspan><tspan dy="-3"></tspan></text>
+<text x="445" y="44" text-anchor="middle" font-size="11" fill="#64748b">z<tspan dy="3" font-size="8">t</tspan><tspan dy="-3"></tspan></text>
+<text x="865" y="44" text-anchor="middle" font-size="11" fill="#64748b">Noise 예측</text>
+<text x="865" y="104" text-anchor="middle" font-size="11" fill="#64748b">섞은 noise와 비교</text>
+<text x="159" y="62" text-anchor="middle" font-size="11" fill="#2a78d6">VAE encoder</text>
+<text x="349" y="62" text-anchor="middle" font-size="11" fill="#64748b">noise 섞기</text>
+<text x="549" y="62" text-anchor="middle" font-size="11" fill="#64748b">이어 붙임</text>
+<text x="759" y="62" text-anchor="middle" font-size="11" fill="#2a78d6">U-Net</text>
+<text x="10" y="211" text-anchor="start" font-size="14" fill="#0f172a" font-weight="600">조건</text>
+<text x="10" y="229" text-anchor="start" font-size="11" fill="#64748b">학습과 생성에서 같음</text>
+<path d="M380 215 H492" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10c7-k)"/>
+<path d="M549 197 V73" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10c7-k)"/>
+<path d="M549 233 V357" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10c7-k)"/>
+<path d="M759 197 V73" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10c7-k)"/>
+<path d="M759 233 V357" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10c7-k)"/>
+<rect x="270" y="197" width="110" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="325" y="219" text-anchor="middle" font-size="12" fill="#0f172a">512×512×3</text>
+<rect x="494" y="197" width="110" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="549" y="219" text-anchor="middle" font-size="12" fill="#0f172a">64×64×4</text>
+<rect x="704" y="197" width="110" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="759" y="219" text-anchor="middle" font-size="12" fill="#0f172a">77×768</text>
+<text x="325" y="189" text-anchor="middle" font-size="11" fill="#64748b">원본 이미지 I</text>
+<text x="436" y="207" text-anchor="middle" font-size="11" fill="#2a78d6">VAE encoder</text>
+<text x="610" y="212" text-anchor="start" font-size="11" fill="#64748b">z<tspan dy="3" font-size="8">I</tspan><tspan dy="-3">:</tspan></text>
+<text x="610" y="227" text-anchor="start" font-size="11" fill="#64748b">이미지 조건</text>
+<text x="820" y="212" text-anchor="start" font-size="11" fill="#64748b">지시 c의</text>
+<text x="820" y="227" text-anchor="start" font-size="11" fill="#64748b">text encoding</text>
+<text x="557" y="140" text-anchor="start" font-size="11" fill="#64748b">채널 방향</text>
+<text x="557" y="292" text-anchor="start" font-size="11" fill="#64748b">채널 방향</text>
+<text x="767" y="140" text-anchor="start" font-size="11" fill="#64748b">cross-attention</text>
+<text x="767" y="292" text-anchor="start" font-size="11" fill="#64748b">cross-attention</text>
+<text x="10" y="312" text-anchor="start" font-size="14" fill="#0f172a" font-weight="600">생성</text>
+<path d="M500 360 H598" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10c7-k)"/>
+<path d="M710 360 H808" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10c7-k)"/>
+<path d="M388 360 H312" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10c7-k)"/>
+<path d="M865 378 V408 H445 V380" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10c7-k)"/>
+<rect x="200" y="342" width="110" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="255" y="364" text-anchor="middle" font-size="12" fill="#0f172a">512×512×3</text>
+<rect x="390" y="342" width="110" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="445" y="364" text-anchor="middle" font-size="12" fill="#0f172a">64×64×4</text>
+<rect x="600" y="342" width="110" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="655" y="364" text-anchor="middle" font-size="12" fill="#0f172a">64×64×8</text>
+<rect x="810" y="342" width="110" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="865" y="364" text-anchor="middle" font-size="12" fill="#0f172a">64×64×4</text>
+<text x="255" y="334" text-anchor="middle" font-size="11" fill="#64748b">편집 결과</text>
+<text x="445" y="334" text-anchor="middle" font-size="11" fill="#64748b">z<tspan dy="3" font-size="8">t</tspan><tspan dy="-3">: 순수한 noise에서 출발</tspan></text>
+<text x="865" y="334" text-anchor="middle" font-size="11" fill="#64748b">Noise 예측</text>
+<text x="350" y="352" text-anchor="middle" font-size="11" fill="#2a78d6">VAE decoder</text>
+<text x="350" y="376" text-anchor="middle" font-size="11" fill="#64748b">마지막 z₀</text>
+<text x="549" y="376" text-anchor="middle" font-size="11" fill="#64748b">이어 붙임</text>
+<text x="759" y="376" text-anchor="middle" font-size="11" fill="#2a78d6">U-Net</text>
+<text x="655" y="402" text-anchor="middle" font-size="11" fill="#64748b">Sampler가 다음 step의 latent를 만듦 (T → 0 반복)</text>
+</svg>
+<figcaption>InstructPix2Pix의 학습과 생성. 두 조건은 같고, $z_t$를 어디서 얻는지가 다르다. 상자는 배열의 크기, 화살표는 연산이며, 파란 글자는 학습된 신경망을 쓰는 연산이다.</figcaption>
+</figure>
+
+두 조건은 서로 다른 길로 U-Net에 들어간다.
+텍스트 조건은 Stable Diffusion에서와 같이 cross-attention으로 들어간다.
+이미지 조건 $z_I$는 $z_t$에 채널 방향으로 이어 붙인다.
+그래서 U-Net의 입력이 $64\times64\times4$에서 $64\times64\times8$로 늘고, 입력 convolution의 가중치도 그만큼 늘어난다.
+U-Net은 Stable Diffusion의 가중치에서 출발하고, 새로 늘어난 채널 4개에 걸리는 가중치만 0으로 둔다.
+그러면 학습을 시작할 때의 출력은 원래 Stable Diffusion의 출력과 같다.
+
+학습할 때 noise를 섞는 쪽은 원본이 아니라 편집된 이미지의 latent $z_Y$다.
+모델이 만들어야 하는 것이 편집된 이미지이기 때문이다.
 
 $$
+z_t=\sqrt{\bar\alpha_t}z_Y+\sqrt{1-\bar\alpha_t}\epsilon,
+\qquad
 L=\mathbb{E}\left[\left\|\epsilon-\epsilon_\theta(z_t,t,z_I,c)\right\|^2\right].
 $$
 
-여기서 기댓값은 학습 예제, 시간, noise를 뽑는 모든 경우에 대한 평균이다.
-원본 latent는 모델에 원래 장면을 알려 주는 조건이다.
-Noisy latent는 모델이 생성해야 할 편집 결과의 현재 상태다.
-원논문은 두 latent를 채널 방향으로 이어 U-Net의 첫 convolution에 넣는다.
-지시는 text encoder와 cross-attention을 거쳐 전달된다.
-예를 들어 $512\times512$ 이미지라면 두 latent가 각각 $64\times64\times4$이고, 연결된 U-Net 입력은 $64\times64\times8$이다.
-모델은 기존 Stable Diffusion의 가중치로 초기화한다.
-새로 붙은 이미지 조건 채널에 연결되는 가중치만 0에서 시작한다.
+생성할 때는 편집된 이미지가 없으므로 순수한 noise $z_T$에서 출발한다.
+Step마다 같은 $z_I$를 $z_t$에 이어 붙여 U-Net에 넣고, 마지막에 얻은 $z_0$를 VAE decoder로 이미지로 바꾼다.
+Image-to-image와 달리 원본은 출발점에 섞이지 않고, step마다 조건으로 들어간다.
 
-### 3-4. 생성과 두 조건의 guidance
-
-모델을 사용할 때는 편집 정답 $Y$가 없다.
-원본 이미지와 지시는 조건으로 들어간다.
-편집 결과의 latent는 Gaussian noise에서 시작한다.
-Sampler가 U-Net의 예측으로 latent를 여러 번 갱신한다.
-마지막 latent는 decoder가 이미지로 바꾼다.
-원본 latent는 출발점이 아니라 매 단계의 조건으로만 들어간다.
-InstructPix2Pix는 사용자 이미지마다 모델을 다시 학습하지 않고, 입력 이미지를 noise로 되돌리는 계산(inversion)도 하지 않는다.
-
-InstructPix2Pix는 원본 이미지와 텍스트 지시의 영향을 따로 조절하기 위해 두 조건을 각각 또는 함께 제거한 예제도 학습한다.
-생성할 때 InstructPix2Pix는 조건이 모두 없는 예측, 이미지만 있는 예측, 이미지와 지시가 모두 있는 예측을 결합한다.
-이를 각각 $\epsilon_{\varnothing}$, $\epsilon_I$, $\epsilon_{I,c}$라 하면 원논문의 결합 방식은 다음과 같다.
+조건이 둘이므로 guidance도 둘이다.
+학습할 때 일부 예제에서 이미지 조건이나 지시를 비워 두므로, 같은 U-Net으로 세 가지 예측을 얻을 수 있다.
+조건이 없는 예측 $\epsilon_{\varnothing}$, 이미지만 준 예측 $\epsilon_I$, 이미지와 지시를 모두 준 예측 $\epsilon_{I,c}$다.
+생성할 때는 step마다 세 예측을 구해 다음과 같이 결합한다.
 
 $$
 \hat\epsilon=\epsilon_{\varnothing}+s_I(\epsilon_I-\epsilon_{\varnothing})+s_T(\epsilon_{I,c}-\epsilon_I).
 $$
 
-$s_I=1$, $s_T=0$을 넣으면 결합 결과는 이미지만 준 예측 $\epsilon_I$다.
-여기서 $s_T$를 1로 바꾸면 지시가 예측을 바꾼 만큼인 $\epsilon_{I,c}-\epsilon_I$가 더해진다.
-따라서 두 값이 모두 1일 때는 이미지와 지시를 함께 준 예측 $\epsilon_{I,c}$가 된다.
-세 예측은 같은 현재 latent와 시간에서 조건만 바꿔 얻는다.
-이미지 guidance scale $s_I$는 결과가 원본을 얼마나 닮을지 조절한다.
-텍스트 guidance scale $s_T$는 지시를 얼마나 강하게 반영할지 조절한다.
-두 값은 서로의 효과에 영향을 주므로 함께 조절한다.
+$s_I$는 결과가 원본을 얼마나 닮을지를, $s_T$는 지시를 얼마나 강하게 따를지를 정한다.
+$s_I=1$, $s_T=0$이면 $\hat\epsilon=\epsilon_I$여서 지시가 반영되지 않는다.
+$s_I=s_T=1$이면 $\hat\epsilon=\epsilon_{I,c}$여서 guidance가 없는 조건부 예측이 된다.
+두 값을 1보다 크게 잡으면 각 조건의 영향이 그만큼 커진다.
+한쪽을 키우면 다른 쪽의 효과도 달라지므로 두 값은 함께 조절한다.
 
-### 3-5. ControlNet의 공간 조건
+### 3-3. ControlNet
 
-편집 지시만으로는 인물의 팔과 다리가 놓일 위치를 정확하게 지정하기 어렵다.
-ControlNet은 edge map, depth map, pose 같은 공간 조건을 사전학습한 text-to-image diffusion 모델에 전달한다.[^controlnet]
-왼쪽 스케치의 작은 원, 큰 타원, 아래쪽 막대가 오른쪽 결과에서 각각 무엇이 되었는지 짚어 보자.[^owl]
+문장이나 편집 지시로는 위치를 정확히 정하기 어렵다.
+“팔을 든 사람”이라고 쓸 수는 있어도, 팔이 화면의 어디에 놓일지는 정할 수 없다.
+ControlNet은 edge map, depth map, sketch, pose처럼 위치 정보를 담은 그림을 조건으로 더 받는다.[^controlnet]
+이런 조건을 공간 조건이라 하자.
+아래 그림에서 왼쪽이 조건으로 준 스케치이고, 오른쪽이 생성한 결과다.[^owl]
 
-<Figure src={controlNetOwl.src} alt="왼쪽 스케치에는 왼쪽 위의 작은 원과 그 아래 큰 타원, 바닥의 가로 막대가 있다. 오른쪽에는 같은 배치로 나뭇가지에 앉은 올빼미가 그려져 있다." caption="스케치가 정해 준 것은 머리와 몸통, 횃대의 대략적인 위치다. 눈의 방향과 깃털 무늬는 생성 결과에서 새로 생겼다." source="MrAlanKoh (2024), Wikimedia Commons · CC0 1.0" wide />
+<Figure src={controlNetOwl.src} alt="왼쪽 스케치에는 왼쪽 위의 작은 원과 그 아래 큰 타원, 바닥의 가로 막대가 있다. 오른쪽에는 같은 배치로 나뭇가지에 앉은 올빼미가 그려져 있다." caption="스케치가 정해 준 것은 머리와 몸통, 횃대의 대략적인 위치다." source="MrAlanKoh (2024), Wikimedia Commons" wide />
 
-사람의 자세를 조건으로 줄 때도 마찬가지다.
-관절 위치는 팔과 다리의 배치를 안내하지만, 얼굴이나 옷차림까지 지정하지는 않는다.
+사람의 자세를 조건으로 줄 때도 같다.
+관절의 위치가 팔다리의 배치를 정하고, 얼굴과 옷차림은 모델이 채운다.
 
-ControlNet은 기존 모델의 가중치를 고정한다.
-대신 U-Net의 encoder와 가운데 block을 복사해 학습할 경로를 만든다.
-Stable Diffusion에서는 encoder의 block 12개와 가운데 block 1개가 복사 대상이다.
-가중치를 고정하는 것은 대규모 데이터로 학습한 기존 모델의 생성 능력을 그대로 두기 위해서이고, 사본을 쓰는 것은 그 가중치에서 출발해 조건을 읽는 법만 새로 배우게 하기 위해서다.
+ControlNet은 이미 학습된 Stable Diffusion의 가중치를 건드리지 않는다.
+그 대신 U-Net의 앞쪽 절반을 복사해 사본을 만들고, 사본만 학습한다.
+그림을 그리는 일은 원래 U-Net이 그대로 하고, 사본은 공간 조건을 읽어 “이 자리에는 이것을 그려라”는 보정값만 더해 준다.
+U-Net에서 해상도를 줄여 가는 쪽을 encoder, 다시 늘려 가는 쪽을 decoder라 부른다.
+복사하는 것은 encoder의 block 12개와 가운데 block 1개다.
+원래 가중치를 고정하는 것은 큰 데이터로 얻은 생성 능력을 잃지 않기 위해서다.
+사본을 쓰는 것은 처음부터 배우지 않고 이미 학습된 가중치에서 출발하기 위해서다.
 
 <figure class="lecture-figure lecture-figure--wide">
 <svg viewBox="0 0 600 310" role="img" aria-label="위쪽 줄은 가중치를 고정한 기존 U-Net으로, noisy latent가 encoder, middle, decoder를 차례로 지나 noise 예측이 된다. 아래쪽 줄은 학습하는 사본으로, 공간 조건과 noisy latent를 받는 encoder 사본과 middle 사본이 있다. 두 사본의 출력은 각각 0으로 초기화한 convolution을 거쳐, 위쪽 U-Net의 skip connection과 middle의 출력에 더해진다." xmlns="http://www.w3.org/2000/svg" font-family="ui-sans-serif, system-ui, sans-serif">
@@ -402,25 +515,14 @@ Stable Diffusion에서는 encoder의 block 12개와 가운데 block 1개가 복�
 <figcaption>ControlNet의 연결 방식. 위쪽 U-Net은 고정하고 아래쪽 사본만 학습한다. Block은 encoder, middle, decoder 하나씩으로 줄여 그렸다.</figcaption>
 </figure>
 
-사본은 기존 U-Net과 같은 noisy latent를 받고, 여기에 공간 조건을 더해 받는다.
-공간 조건은 $512\times512$ 이미지이므로, convolution 층 4개로 이루어진 작은 신경망이 이를 latent와 같은 $64\times64$ 크기의 특징으로 바꾼다.
-사본의 각 block의 출력은 가중치와 bias를 모두 0으로 초기화한 $1\times1$ convolution을 거친다.
-이를 zero convolution이라 한다.
-그 결과는 기존 U-Net에서 encoder가 decoder로 넘기는 skip connection 12개와 가운데 block의 출력에 더해진다.
-그래서 학습 초기에는 추가 경로의 영향이 0이고, 기존 모델의 출력이 그대로 유지된다.
-학습이 진행되면 0에서 출발한 연결 가중치와 사본이 함께 갱신되어, 공간 조건이 denoising에 영향을 주기 시작한다.
-원논문은 모델이 조건을 따르는 능력을 서서히가 아니라 대개 1만 step 안에 갑자기 얻는다고 보고했다.
+사본은 원래 U-Net과 같은 $z_t$를 받고, 공간 조건을 함께 받는다.
+공간 조건은 $512\times512$ 이미지이므로, convolution 층 4개로 된 작은 신경망이 $64\times64$ 크기의 특징으로 줄여서 넣는다.
 
-세 방법에서 입력 이미지가 맡는 역할을 구분하면 다음과 같다.
-
-| 방법 | 이미지 정보의 역할 | 요청의 예 |
-|---|---|---|
-| Image-to-image | 원본 latent에 noise를 더해 생성의 출발점으로 사용 | 원래 구도를 남기며 화풍 변경 |
-| InstructPix2Pix | 원본 이미지와 편집 지시를 denoising의 조건으로 사용 | “이 사진을 밤으로 바꿔 줘” |
-| ControlNet | edge·depth·pose 등 위치별 구조를 추가 조건으로 사용 | “이 자세로 무용수를 그려 줘” |
-
-ControlNet은 CFG와 함께 쓸 수 있다.
-ControlNet은 위치별 구조라는 조건을 더하고, CFG는 주어진 조건을 얼마나 강하게 반영할지 조절하므로 두 장치의 역할은 겹치지 않는다.
+사본의 block 13개는 저마다 출력을 내고, 각 출력은 $1\times1$ convolution을 하나씩 거친다.
+이 convolution은 가중치와 bias를 모두 0으로 두고 학습을 시작하므로 zero convolution이라 부른다.
+**Zero convolution을 지난 값은 원래 U-Net의 skip connection 12개와 가운데 block의 출력에 더해진다.**
+학습을 시작할 때는 더해지는 값이 모두 0이어서 원래 Stable Diffusion의 출력이 그대로 나온다.
+학습이 진행되면서 zero convolution과 사본의 가중치가 바뀌고, 공간 조건이 결과에 반영되기 시작한다.
 
 [^survey]: Yang, L., Zhang, Z., Song, Y., et al. (2024). Diffusion Models: A Comprehensive Survey of Methods and Applications. *ACM Computing Surveys*, 56(4), 105:1–105:39. [논문](https://arxiv.org/abs/2209.00796).
 [^ldm]: Rombach, R., Blattmann, A., Lorenz, D., Esser, P., & Ommer, B. (2022). High-Resolution Image Synthesis with Latent Diffusion Models. *CVPR*. [논문](https://arxiv.org/abs/2112.10752).
