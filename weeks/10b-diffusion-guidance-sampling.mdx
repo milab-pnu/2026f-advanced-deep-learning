@@ -438,80 +438,112 @@ Cosine schedule은 같은 지점에서 0.49와 0.14가 남아, 뒤쪽 단계에�
 
 ### 2-2. Forward SDE
 
-DDPM은 학습에 쓴 단계를 **생성에서도 하나씩 모두 밟는다.**
-DDPM에서 생성 모델은 $T$개의 역방향 전이를 차례로 이은 것으로 정의되기 때문이다.
-각 전이를 Gaussian으로 둘 수 있었던 것도 한 단계에 더하는 noise가 작다는 조건 덕분이다.
-여러 단계를 한 번에 건너뛰는 전이는 이 정의 안에 없고, 그 전이는 Gaussian이라는 보장도 없다.
-그래서 생성이 느리다.
-DDIM 연구진의 측정으로는 32×32 이미지 5만 장을 DDPM으로 생성하는 데 Nvidia 2080 Ti 한 장으로 약 20시간이 걸렸고, GAN(generative adversarial network)은 같은 일을 1분 안에 끝냈다.[^ddim]
+DDPM의 forward process를 연속 시간으로 옮기면 SDE가 된다.
+**확률 미분방정식(stochastic differential equation, SDE)은 아주 짧은 시간 동안 값이 어떻게 변하는지를 적은 규칙이고, 그 변화에 무작위가 들어 있다.**
+이 규칙은 지금 값에서 바로 다음 순간의 값을 알려 줄 뿐, 한참 뒤의 값을 곧바로 알려 주지는 않는다.
+한참 뒤의 값은 처음 값에서 시작해 규칙을 여러 번 되풀이해 적용해야 얻는다.
+이렇게 값을 구해 가는 것을 ‘SDE를 푼다’고 한다.
 
-생성에서 신경망을 호출하는 횟수를 줄이려면 생성을 다른 방식으로 볼 필요가 있다.
-DDPM은 noise를 더하는 과정을 ‘**한 단계**에 $x$가 어떻게 바뀌는가’라는 규칙 $T$개로 적었다.
-단계를 한없이 잘게 나누면 단계 사이의 간격이 0에 가까워지고, 시간이 끊김 없이 흐르게 된다.
-이를 연속 시간(continuous time)이라 한다.
-연속 시간에서는 같은 과정을 ‘**아주 짧은 시간** 동안 $x$가 얼마나 변하는가’를 정한 식으로 적고, 이런 식을 미분방정식이라 한다.
-그러면 생성은 이 미분방정식을 시간을 거슬러 푸는 일이 된다.
-
-미분방정식을 컴퓨터로 풀 때는 전체 시간 구간을 유한한 개수의 걸음으로 나누어 한 걸음씩 계산한다.
-나눈 개수를 걸음 수(number of steps), 한 걸음이 건너가는 시간 간격을 걸음의 길이(step size)라 하자.
-전체 구간이 정해져 있으므로 걸음 수를 줄이면 걸음의 길이가 그만큼 길어진다.
-생성에서는 걸음마다 신경망을 한 번 호출하므로, 걸음 수가 곧 신경망의 호출 횟수다.
-
-걸음 수는 푸는 쪽이 정한다.
-걸음을 잘게 나누면 정확하지만 계산이 많고, 크게 나누면 빠르지만 오차가 커진다.
-**DDPM에서는 생성의 걸음 수가 학습 때의 단계 수 $T$로 정해져 있었지만, 이제는 방정식을 푸는 쪽이 고르는 값이 된다.**
-
-걸음 수를 바꾸어도 신경망은 다시 학습하지 않는다.
-신경망이 하는 일은 주어진 noise 수준에서 noise 예측, 곧 score를 내는 것이고, 이 일은 걸음을 어떻게 나누든 같기 때문이다.
-연속 시간은 이렇게 생성을 이해하는 틀이고, 실제 계산은 여전히 유한한 걸음으로 한다.
-DDPM 방식으로 학습한 신경망은 학습 때의 noise 수준들만 보았으므로, 실제로는 그 가운데 일부를 골라 방문한다.
-
-무작위 변화가 들어 있는 연속 시간의 과정은 확률 미분방정식(stochastic differential equation, SDE)으로 적는다.
-
-<Details summary="ODE, PDE, SDE의 차이">
-
-세 가지는 모두 미분방정식이고, 무엇의 변화를 적느냐가 다르다.
-
-| 종류 | 구하려는 것 | 대표적인 예 |
-|---|---|---|
-| ODE(ordinary differential equation) | 시간 하나에 따라 변하는 값 $x(t)$ | $\dfrac{dx}{dt}=-kx$ |
-| PDE(partial differential equation) | 시간과 위치처럼 여러 변수에 따라 변하는 값 $u(x,t)$ | $\dfrac{\partial u}{\partial t}=D\,\dfrac{\partial^2u}{\partial x^2}$ |
-| SDE(stochastic differential equation) | 무작위로 흔들리며 변하는 값 $x(t)$ | $dx=-kx\,dt+\sigma\,dw$ |
-
-ODE의 예는 값이 클수록 빨리 줄어드는 감쇠이고, 해는 $x(t)=x(0)e^{-kt}$다.
-출발점이 같으면 경로도 항상 같다.
-
-PDE의 예는 열 방정식이다.
-막대의 위치 $x$와 시간 $t$에 따른 온도 $u(x,t)$가, 주변보다 뜨거운 곳은 식고 차가운 곳은 데워지면서 고르게 퍼진다.
-구하려는 것이 변수 둘의 함수라서 편미분이 나온다.
-
-SDE의 예는 ODE의 감쇠에 무작위 항 $\sigma\,dw$를 더한 것으로, Ornstein–Uhlenbeck 과정이라 한다.
-출발점이 같아도 실행할 때마다 경로가 다르다.
-그래서 SDE가 정하는 것은 경로 하나가 아니라 경로들의 분포다.
-
-이 절에서 쓰는 forward SDE는 이 SDE의 예에서 계수가 시간에 따라 바뀌는 경우다.
-세 가지는 서로 이어져 있기도 하다.
-SDE를 따르는 값의 density $p_t(x)$가 시간에 따라 어떻게 변하는지는 PDE로 적히고, 이를 Fokker–Planck 방정식이라 한다.
-무작위 항만 있는 $dx=\sigma\,dw$에서는 그 PDE가 $D=\sigma^2/2$인 열 방정식이다.
-</Details>
-
-DDPM에서 상태 값은 연속이지만 시간은 $0,1,\ldots,T$의 단계다.
-이제 시간도 $0\leq t\leq T$의 연속값으로 두자.
-시간의 단위는 DDPM의 한 단계로 그대로 두므로, $t=1,2,\ldots,T$는 DDPM의 단계와 같은 시점이고 그 사이의 시점이 새로 생긴다.
-DDPM의 한 단계를 길이 $\Delta t$인 짧은 구간 여러 개로 나누어 보자.
-구간이 짧아진 만큼, 한 구간에 더하는 noise의 분산도 $\beta(t)\Delta t$로 구간의 길이에 비례해 줄인다.
-$\beta(t)$는 단위 시간에 더하는 noise의 분산을 정하는 양수 함수이고, $\Delta t=1$이면 $\beta(t)\Delta t$가 DDPM의 $\beta_t$에 해당한다.
-
-DDPM의 forward 전이는 $x_t=\sqrt{1-\beta_t}\,x_{t-1}+\sqrt{\beta_t}\,\epsilon$이다.
-여기서 $\beta_t$ 자리에 $\beta(t)\Delta t$를 넣고 $\sqrt{1-\beta(t)\Delta t}\approx1-\frac12\beta(t)\Delta t$로 근사한 뒤 현재 상태를 빼면, 작은 $\Delta t$에서 다음을 얻는다.
+<Callout type="example">
+값 $x$가 ‘0 쪽으로 당겨지면서 무작위로 흔들린다’는 규칙을 따른다고 하자.
+걸음의 길이를 $\Delta t$로 두고 $k$번째 걸음 뒤의 값을 $x_k$라 하면, 한 걸음은 다음과 같다.
 
 $$
-x_{t+\Delta t}-x_t\approx-\frac12\beta(t)x_t\Delta t +\sqrt{\beta(t)}\sqrt{\Delta t}\,\epsilon,
+x_{k+1}=x_k\underbrace{-\,0.1\,x_k\,\Delta t}_{\text{0 쪽으로 당김}}+\underbrace{\sqrt{\Delta t}\,z_k}_{\text{무작위로 흔듦}},\qquad z_k\sim\mathcal{N}(0,1).
 $$
 
-여기서 $\epsilon\sim\mathcal{N}(0,I)$다.
-첫 항은 현재 상태를 0 쪽으로 당기는 예측 가능한 변화이고, 둘째 항은 매 시간 구간에 새로 생기는 무작위 변화다.
-독립된 작은 구간의 noise 분산은 구간 길이 $\Delta t$에 비례하므로 표준편차에는 $\sqrt{\Delta t}$가 붙는다.
+$z_k$는 걸음마다 새로 뽑는 값이다.
+$\sqrt{\Delta t}$를 곱했으므로 한 걸음에 더하는 무작위 값은 표준편차가 $\sqrt{\Delta t}$, 분산이 $\Delta t$다.
+$x_0=2$에서 출발하고 $\Delta t=1$로 둔다.
+뽑힌 값이 차례로 $z_0=0.3$, $z_1=-0.5$, $z_2=0.8$이었다고 하자.
+
+$$
+\begin{aligned}
+\text{걸음 1:}\quad x_1&=2-0.1\times2\times1+0.3=2.1,\\
+\text{걸음 2:}\quad x_2&=2.1-0.1\times2.1\times1-0.5=1.39,\\
+\text{걸음 3:}\quad x_3&=1.39-0.1\times1.39\times1+0.8=2.051.
+\end{aligned}
+$$
+
+같은 $x_0=2$에서 다시 출발해 이번에는 $z_0=-1.1$, $z_1=0.2$, $z_2=-0.4$를 뽑았다고 하자.
+
+$$
+\begin{aligned}
+\text{걸음 1:}\quad x_1&=2-0.1\times2\times1-1.1=0.7,\\
+\text{걸음 2:}\quad x_2&=0.7-0.1\times0.7\times1+0.2=0.83,\\
+\text{걸음 3:}\quad x_3&=0.83-0.1\times0.83\times1-0.4=0.347.
+\end{aligned}
+$$
+
+출발점과 규칙이 같은데도 세 걸음 뒤의 값은 2.051과 0.347로 다르다.
+</Callout>
+
+같은 값에서 출발해도 풀 때마다 경로가 다르므로, SDE가 정하는 것은 **경로 하나가 아니라 어느 시점에 값이 어디쯤 있을지의 분포**다.
+예시에서는 한 번에 시간 1만큼씩, 모두 세 번 계산했다.
+한 번에 나아가는 시간 간격을 걸음의 길이(step size), 계산한 횟수를 걸음 수(number of steps)라 부르자.
+걸음의 길이는 SDE를 푸는 사람이 고른다.
+작게 고르면 결과가 정확해지지만 계산을 여러 번 해야 하고, 크게 고르면 계산은 줄지만 결과가 부정확해진다.
+
+흔드는 항에 $\Delta t$가 아니라 $\sqrt{\Delta t}$를 곱한 까닭도 걸음의 길이에 있다.
+같은 시간을 몇 걸음에 나누어 가든 그동안 쌓인 무작위의 크기는 같아야 한다.
+독립인 무작위 값을 더하면 표준편차가 아니라 분산이 더해진다.
+그래서 한 걸음에 더하는 무작위 값의 분산을 걸음의 길이 $\Delta t$와 같게 두고, 표준편차는 그 제곱근인 $\sqrt{\Delta t}$가 된다.
+
+<Callout type="example">
+시간 1을 한 걸음에 가면 더하는 값은 $\sqrt{1}\,z$이고 분산은 1이다.
+길이 0.5인 두 걸음에 가면 $\sqrt{0.5}\,z_0+\sqrt{0.5}\,z_1$을 더하고, 분산은 $0.5+0.5=1$로 같다.
+$\sqrt{\Delta t}$ 대신 $\Delta t$를 곱했다면 두 걸음의 분산은 $0.5^2+0.5^2=0.5$로 줄어든다.
+길이 0.1인 열 걸음에 가면 $10\times0.1^2=0.1$이어서, 걸음을 잘게 나눌수록 무작위가 사라진다.
+</Callout>
+
+DDPM의 noise 추가도 이런 규칙이다.
+DDPM은 ‘**한 단계**에 $x$가 어떻게 바뀌는가’를 $T$개 적었고, 규칙마다 무작위 noise가 들어 있다.
+이 규칙을 SDE로 바꾸려면 단계 수 $T$를 한없이 늘린다.
+다만 단계만 늘리면 noise가 그만큼 더 쌓인다.
+그래서 한 단계에 더하는 noise를 단계 수에 반비례하게 줄여, 처음부터 끝까지 더하는 양은 그대로 둔다.
+$T$를 1,000에서 2,000으로 늘리면 한 단계에 더하는 noise의 분산을 절반으로 줄이는 식이다.
+$T$를 이렇게 무한히 늘리면 단계 사이의 간격이 0에 가까워져 시간이 끊김 없이 흐르고, 이를 연속 시간(continuous time)이라 한다.
+연속 시간에서는 규칙이 ‘**아주 짧은 시간** 동안 $x$가 얼마나 변하는가’가 되고, 무작위가 들어 있으므로 SDE다.
+
+이제 DDPM의 한 단계 규칙이 $T$를 늘릴 때 어떤 식이 되는지 본다.
+먼저 시간을 다시 정한다.
+단계 번호 대신, 전체 과정의 몇 분의 몇까지 왔는지를 시간 $t$로 쓴다.
+$t=0$이 데이터이고 $t=1$이 noise이며, 단계가 $T$개이면 한 단계의 길이는 $\Delta t=1/T$다.
+DDPM에서 한 단계에 더하는 noise의 분산은 $\beta_t$였다.
+앞에서 본 대로 이 값은 단계 수에 반비례하게, 곧 한 단계의 길이 $\Delta t$에 비례하게 줄여야 한다.
+그래서 $\beta_t$를 $\beta(t)\Delta t$로 적는다.
+$\beta(t)$는 noise를 더하는 빠르기이고, 여기에 한 단계의 길이를 곱한 것이 그 단계에 더하는 noise의 분산이다.
+속력에 시간을 곱하면 이동한 거리가 되는 것과 같다.
+예를 들어 $\beta(t)=5$이면 $T=1000$일 때 한 단계에 더하는 분산은 $5\times\frac{1}{1000}=0.005$이고, $T=2000$일 때는 $0.0025$다.
+$T$가 달라져도 $\beta(t)$는 그대로이고 $\Delta t$만 바뀐다.
+
+$\beta_t$와 $\beta(t)$는 둘 다 시점에 따라 달라질 수 있다.
+다른 점은 단계 수 $T$와의 관계다.
+$\beta_t$는 한 단계에 더하는 양이어서 $T$를 바꾸면 함께 바뀌고, $\beta(t)$는 단위 시간에 더하는 양이어서 $T$와 무관하다.
+
+<Callout type="example">
+DDPM은 $T=1000$에서 $\beta_t$를 $10^{-4}$에서 $0.02$까지 일정하게 늘렸다.
+$\beta_t=\beta(t)\Delta t$이므로 $\beta_t$에 $T$를 곱하면 $\beta(t)$가 되고, 이 값은 0.1에서 20까지 늘어나는 $\beta(t)=0.1+19.9\,t$다.
+같은 $\beta(t)$를 $T=2000$단계로 나누면 $\beta_t$는 $5\times10^{-5}$에서 $0.01$까지 늘어난다.
+두 경우 모두 처음부터 끝까지 더하는 noise의 양은 같다.
+</Callout>
+
+이 노트의 예시와 그림에서는 계산을 쉽게 하려고 $\beta(t)$를 상수 5로 둔다.
+
+DDPM의 forward 전이는 $x_t=\sqrt{1-\beta_t}\,x_{t-1}+\sqrt{\beta_t}\,\epsilon$이고, $\epsilon\sim\mathcal{N}(0,I)$다.
+이 식에서 $\beta_t$ 자리에 $\beta(t)\Delta t$를 넣고, 한 단계 뒤의 시점을 $t+\Delta t$로 적는다.
+$\Delta t$가 작으면 $\sqrt{1-\beta(t)\Delta t}\approx1-\frac12\beta(t)\Delta t$이므로 다음과 같이 정리된다.<Sidenote>Taylor 급수는 함수를 한 점 근처에서 다항식으로 적는 방법이다. $f(u)=f(0)+f'(0)\,u+\frac12f''(0)\,u^2+\cdots$이고, $u$가 작으면 $u^2$부터는 훨씬 더 작으므로 앞의 두 항만 남긴다. $f(u)=\sqrt{1-u}$이면 $f(0)=1$, $f'(0)=-\frac12$이어서 $\sqrt{1-u}\approx1-\frac12u$다. $u=0.005$를 넣으면 정확한 값은 $0.997497$이고 근사한 값은 $0.9975$다.</Sidenote>
+
+$$
+\begin{aligned}
+x_{t+\Delta t}&=\sqrt{1-\beta(t)\Delta t}\;x_t+\sqrt{\beta(t)\Delta t}\;\epsilon\\
+&\approx x_t\underbrace{-\,\tfrac12\beta(t)\,x_t\,\Delta t}_{\text{0 쪽으로 당김}}+\underbrace{\sqrt{\beta(t)}\,\sqrt{\Delta t}\;\epsilon}_{\text{무작위로 흔듦}}.
+\end{aligned}
+$$
+
+앞의 예와 같은 꼴이다.
+당기는 세기 0.1의 자리에 $\frac12\beta(t)$가 들어갔고, 흔드는 항에는 $\sqrt{\beta(t)}$가 곱해졌다.
+DDPM의 한 단계는 처음부터 이 규칙을 걸음의 길이 $\Delta t=1/T$로 한 번 적용한 것이었다.
 
 이 극한을 SDE로 쓰면 다음과 같다.[^score-sde]
 
@@ -519,8 +551,11 @@ $$
 dx=-\frac12\beta(t)x\,dt+\sqrt{\beta(t)}\,dw.
 $$
 
-$w$는 Brownian motion이며, 길이 $\Delta t$인 구간의 증가량은 평균 0, 공분산 $\Delta t I$인 Gaussian이다.
-$dw$는 아주 짧은 시간 $dt$ 동안의 그 증가량이다.
+$dt$는 아주 짧은 시간이고, $dx$는 그 시간 동안 $x$가 변한 양이다.
+$dw$는 그 짧은 시간 동안 새로 생긴 무작위 변화이고, 걸음 하나로 적었을 때의 $\sqrt{\Delta t}\,\epsilon$에 해당한다.
+$dt$가 $\Delta t$를 한없이 줄인 것이듯, $dw$는 분산이 $\Delta t$인 Gaussian $\sqrt{\Delta t}\,\epsilon$에서 $\Delta t$를 한없이 줄인 것이다.
+앞의 예의 규칙을 같은 방식으로 적으면 $dx=-0.1x\,dt+dw$다.
+이런 무작위 변화를 시간에 따라 쌓아 간 $w$를 Brownian motion이라 하고, 길이 $\Delta t$인 구간에서 $w$가 변한 양은 평균 0, 공분산 $\Delta t I$인 Gaussian이다.
 우변의 첫 항처럼 $dt$에 비례하는 예측 가능한 변화를 **drift**, $dw$가 붙은 무작위 변화를 **diffusion**이라 한다.
 이 SDE는 DDPM의 noise 추가에 대응한다.
 $x_0$의 분산이 1이면 $x_t$의 분산도 모든 시점에서 1로 유지되므로 variance-preserving(VP) SDE라 부른다.
@@ -538,7 +573,7 @@ $x_0$의 분산이 1이면 $x_t$의 분산도 모든 시점에서 1로 유지되
 <path d="M74 115.6 H78" stroke="#94a3b8" fill="none"/><text x="16" y="119.6" text-anchor="end" font-size="12" fill="#64748b">2</text>
 <path d="M74 68.3 H78" stroke="#94a3b8" fill="none"/><text x="16" y="72.3" text-anchor="end" font-size="12" fill="#64748b">4</text>
 <text x="78" y="280" text-anchor="middle" font-size="13" fill="#64748b">t = 0 (데이터)</text>
-<text x="522" y="280" text-anchor="middle" font-size="13" fill="#64748b">t = T (noise)</text>
+<text x="522" y="280" text-anchor="middle" font-size="13" fill="#64748b">t = 1 (noise)</text>
 <path d="M250 24 H350" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10b-f1)"/>
 <text x="300" y="15" text-anchor="middle" font-size="13" fill="#0f172a">noise를 더하는 방향</text>
 <text x="16" y="32" text-anchor="end" font-size="13" fill="#64748b">x</text>
@@ -563,7 +598,17 @@ $$
 \bar\alpha(t)=\exp\!\left(-\int_0^t\beta(u)\,du\right).
 $$
 
-$\log(1-u)\approx-u$를 쓰면 작은 구간들의 곱이 합의 지수가 되고, 그 합이 적분이 된다.
+이산 시간의 $\bar\alpha_t$는 단계마다 $1-\beta(t)\Delta t$를 곱한 것이다.
+$\Delta t$가 작으면 $1-\beta(t)\Delta t\approx e^{-\beta(t)\Delta t}$이므로, 이들을 곱하면 지수가 더해져 $e^{-\sum\beta(t)\Delta t}$가 된다.<Sidenote>이것도 Taylor 급수의 앞 두 항이다. $e^{-u}=1-u+\frac12u^2-\cdots$이므로 $u$가 작으면 $e^{-u}\approx1-u$다. $u=0.005$이면 $e^{-0.005}\approx0.995012$이고 $1-u=0.995$다.</Sidenote>
+$\Delta t$를 0으로 보내면 지수의 합이 적분이 된다.
+
+<Callout type="example">
+앞의 그림은 $\beta(t)=5$로 두고 그렸다.
+이때 $\bar\alpha(t)=e^{-5t}$다.
+절반 지점에서는 $\bar\alpha(0.5)=e^{-2.5}\approx0.082$이고, 끝에서는 $\bar\alpha(1)=e^{-5}\approx0.0067$이다.
+끝에서 원본에 곱해지는 계수는 $\sqrt{0.0067}\approx0.082$여서 원본이 거의 남지 않고, 그림의 오른쪽 끝이 Gaussian 하나로 보이는 이유다.
+같은 과정을 $T=1000$단계로 나누면 한 단계의 $\beta_t$는 $5/1000=0.005$이고, 누적 곱은 $0.995^{1000}\approx0.0067$로 같은 값이 나온다.
+</Callout>
 
 이산 시간의 $q(x_t\mid x_0)$에 있던 누적 곱과 분산도 각각 이 극한으로 바뀌므로, VP SDE의 조건부 분포는 다음과 같다.
 
@@ -580,18 +625,22 @@ Forward SDE를 거꾸로 따라가면 noise에서 데이터로 가는 생성이 
 거꾸로 가는 식에는 forward에 없던 score가 들어간다.
 
 일반적으로 forward SDE를 $dx=f(x,t)dt+g(t)dw$라 쓰자.
-$f$는 drift이고 $g$는 시간에 따른 scalar noise 계수다.
+$f$는 값을 당기는 방향과 세기를 정하는 drift이고, $g$는 흔드는 세기다.
+VP SDE에서는 $f=-\frac12\beta(t)x$, $g=\sqrt{\beta(t)}$이고, 앞의 예에서는 $f=-0.1x$, $g=1$이다.
 이를 거꾸로 진행하는 SDE는 다음과 같다.
 
 $$
 dx=\bigl[f(x,t)-g(t)^2\nabla_x\log p_t(x)\bigr]dt+g(t)d\bar w.
 $$
 
-여기서 시간은 $T$에서 0으로 감소하므로 $dt$는 음수이고, $\bar w$는 역시간에서 정의되는 Brownian motion이다.
+여기서 시간은 1에서 0으로 감소하므로 $dt$는 음수다.
+$d\bar w$는 거꾸로 가는 동안 새로 뽑는 무작위 변화다.
+Forward와 견주면 흔드는 항은 그대로이고, 당기는 항에 score가 붙은 항 하나가 더해졌다.
 실제 생성은 출발 분포인 표준 Gaussian에서 새 표본을 뽑고, 이 식을 따르는 표본 경로를 수치적으로 만든다.
 
 Score가 들어가는 이유는 다음과 같다.
 Forward process의 한 위치 $x_t$에는 서로 다른 원본에서 출발한 경로들이 모일 수 있다.
+Forward SDE의 그림에서도 오른쪽 끝 근처의 한 위치를 주황 경로와 파랑 경로가 함께 지나간다.
 정확하게 역방향 표본을 뽑으려면 어느 쪽에서 온 경로가 전체적으로 더 많은지 알아야 한다.
 그 정보는 모든 원본을 고려한 현재 시점의 분포 $p_t$에 들어 있고, 그 log density의 기울기인 score가 이를 전달한다.
 Reverse SDE의 식 자체는 시간 반전 정리에서 나온 결과다.
@@ -606,7 +655,8 @@ $$
 역시간 한 걸음의 길이를 $h>0$으로 놓고 $dt=-h$를 대입하면 score 항의 변화는 $+\beta(t)h\nabla_x\log p_t(x)$다.
 따라서 score는 역방향 갱신을 높은 density 쪽으로 이끄는 데 기여한다.
 
-실제 계산에서 가장 단순한 방법은 Euler–Maruyama 방식이다.
+이 SDE를 푸는 가장 단순한 방법은 Euler–Maruyama 방식이다.
+앞의 예에서 규칙을 한 걸음씩 적용한 것이 바로 이 방식이다.
 현재 시점의 drift와 score가 걸음 하나 동안 변하지 않는다고 보고 $t$에서 $t-h$까지 한 번에 이동하며, 무작위 항은 Gaussian에서 새로 뽑아 더한다.
 알 수 없는 score 자리에는 신경망의 noise 예측에서 얻은 $s_\theta(x_t,t)=-\epsilon_\theta(x_t,t)/\sqrt{1-\bar\alpha(t)}$를 넣는다.
 $z\sim\mathcal{N}(0,I)$를 새로 뽑으면 VP SDE의 근사 갱신은 다음과 같다.
@@ -618,10 +668,22 @@ $$
 이 식은 reverse SDE에 $dt=-h$를 대입하고, 길이 $h$인 구간의 Brownian 증가량을 $\sqrt h\,z$로 뽑은 것이다.
 
 <Callout type="example">
-$\beta(t)=1$, $x_t=2$, score 예측이 $-2$, $h=0.1$이라 하자.
-무작위 항을 더하기 전의 값은 $2+(1-2)\times0.1=1.9$다.
-Score 항이 만든 변화는 $-0.2$이고, 나머지 drift가 만든 변화는 $+0.1$이다.
-여기에 $\sqrt{0.1}\,z$를 더한 것이 $x_{t-h}$다.
+두 봉우리 예에서 $\beta(t)=5$, 걸음의 길이 $h=0.1$로 세 걸음을 가 보자.
+한 걸음에서 $x_t$에 더하는 것은 세 가지다.
+Forward에서 0 쪽으로 당겼던 것을 되돌리는 $\frac12\beta x_th=0.25\,x_t$, score 방향으로 옮기는 $\beta s_\theta h=0.5\,s_\theta$, 새 noise $\sqrt{\beta h}\,z\approx0.707\,z$다.
+$t=1$에서 $x_1=1$로 출발하고, 뽑힌 값이 차례로 $z=0.3,\,-0.5,\,0.8$이었다고 하자.
+Score는 이 예의 분포에서 식으로 계산한 값을 쓴다.
+
+$$
+\begin{aligned}
+\text{걸음 1:}\quad s_\theta=-0.944,&\quad x_{0.9}=1+0.250-0.472+0.212=0.990,\\
+\text{걸음 2:}\quad s_\theta=-0.914,&\quad x_{0.8}=0.990+0.247-0.457-0.354=0.427,\\
+\text{걸음 3:}\quad s_\theta=-0.344,&\quad x_{0.7}=0.427+0.107-0.172+0.566=0.927.
+\end{aligned}
+$$
+
+걸음마다 신경망을 한 번 호출해 그 위치의 score를 새로 얻는다.
+이 걸음을 $t=0$까지 열 번 되풀이하면 표본 하나가 나온다.
 </Callout>
 
 같은 두 봉우리 예에서 이 갱신을 되풀이하면 다음과 같은 경로가 나온다.
@@ -637,7 +699,7 @@ Score 항이 만든 변화는 $-0.2$이고, 나머지 drift가 만든 변화는 
 <path d="M74 115.6 H78" stroke="#94a3b8" fill="none"/><text x="16" y="119.6" text-anchor="end" font-size="12" fill="#64748b">2</text>
 <path d="M74 68.3 H78" stroke="#94a3b8" fill="none"/><text x="16" y="72.3" text-anchor="end" font-size="12" fill="#64748b">4</text>
 <text x="78" y="280" text-anchor="middle" font-size="13" fill="#64748b">t = 0 (데이터)</text>
-<text x="522" y="280" text-anchor="middle" font-size="13" fill="#64748b">t = T (noise)</text>
+<text x="522" y="280" text-anchor="middle" font-size="13" fill="#64748b">t = 1 (noise)</text>
 <path d="M350 24 H250" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10b-r1)"/>
 <text x="300" y="15" text-anchor="middle" font-size="13" fill="#0f172a">생성 방향</text>
 <text x="16" y="32" text-anchor="end" font-size="13" fill="#64748b">x</text>
@@ -656,9 +718,20 @@ Score 항이 만든 변화는 $-0.2$이고, 나머지 drift가 만든 변화는 
 </figure>
 
 이렇게 현재 상태와 모델 예측으로 다음 상태를 계산하는 규칙을 sampler라 한다.
-위의 갱신식은 reverse SDE를 유한한 걸음으로 푸는 sampler이고, $h$가 푸는 쪽이 고르는 걸음의 길이다.
+위의 갱신식은 reverse SDE를 유한한 걸음으로 푸는 sampler다.
+걸음마다 신경망을 한 번 호출하므로, 걸음 수가 곧 신경망의 호출 횟수다.
 
-DDPM의 역방향 갱신은 reverse SDE를 학습 때의 단계 간격, 곧 $h=1$로 푸는 sampler에 해당한다.
+DDPM은 학습에 쓴 단계를 **생성에서도 하나씩 모두 밟는다.**
+DDPM에서 생성 모델은 $T$개의 역방향 전이를 차례로 이은 것으로 정의되기 때문이다. 그래서 생성이 느리다.
+각 전이를 Gaussian으로 둘 수 있었던 것도 한 단계에 더하는 noise가 작다는 조건 덕분이다.
+여러 단계를 한 번에 건너뛰는 전이는 이 정의 안에 없고, 그 전이는 Gaussian이라는 보장도 없다.
+**DDPM에서는 생성의 걸음 수가 학습 때의 단계 수 $T$로 정해져 있었지만, 여기서는 걸음의 길이 $h$를 고르는 사람이 정한다.**
+
+걸음 수를 바꾸어도 신경망은 다시 학습하지 않는다.
+신경망이 하는 일은 주어진 noise 수준에서 noise 예측, 곧 score를 내는 것이고, 이 일은 걸음의 길이와 무관하기 때문이다.
+다만 DDPM 방식으로 학습한 신경망은 학습 때의 noise 수준들만 보았으므로, 실제로는 그 가운데 일부를 골라 방문한다.
+
+DDPM의 역방향 갱신은 reverse SDE를 학습 때의 단계 간격, 곧 $h=1/T$로 푸는 sampler에 해당한다.
 DDPM의 평균 식과 위의 갱신식을 나란히 놓으면 확인된다.
 DDPM의 생성에서 $x_{t-1}$의 평균은 $\frac{1}{\sqrt{\alpha_t}}\left(x_t+\beta_t s_\theta\right)$였다.
 $\alpha_t=1-\beta_t$이고 $\beta_t$가 작으므로 $1/\sqrt{1-\beta_t}\approx1+\frac12\beta_t$로 근사하고, $\beta_t$의 제곱이 붙는 항을 버린다.
@@ -667,7 +740,7 @@ $$
 \frac{1}{\sqrt{\alpha_t}}\left(x_t+\beta_t s_\theta\right)\approx x_t+\frac12\beta_t x_t+\beta_t s_\theta.
 $$
 
-Euler 갱신식에 $h=1$을 넣으면 $\beta(t)h$가 DDPM의 $\beta_t$이므로 두 식의 평균이 같다.
+Euler 갱신식에 $h=1/T$를 넣으면 $\beta(t)h$가 DDPM의 $\beta_t$이므로 두 식의 평균이 같다.
 더하는 noise의 분산도 Euler 갱신식에서는 $\beta(t)h$이고, DDPM에서 분산 $\sigma_t^2$를 $\beta_t$로 둔 선택이 이에 해당한다.
 
 ### 2-4. NCSN과 annealed Langevin dynamics
@@ -681,6 +754,24 @@ x\leftarrow x+\frac{\eta}{2}\nabla_x\log p(x)+\sqrt{\eta}\,z,\qquad z\sim\mathca
 $$
 
 $\eta$는 걸음의 크기다.
+이것도 당기는 항과 흔드는 항으로 이루어진 규칙이고, 당기는 방향이 score라는 점이 앞의 예와 다르다.
+
+<Callout type="example">
+평균 2, 분산 1인 Gaussian의 score는 $2-x$였다.
+$x=0$에서 출발하고 $\eta=0.2$로 두면, 한 걸음에 $0.1\,(2-x)$만큼 옮기고 $\sqrt{0.2}\,z\approx0.447\,z$를 더한다.
+뽑힌 값이 차례로 $z=0.3,\,-0.5,\,0.8$이었다고 하자.
+
+$$
+\begin{aligned}
+\text{걸음 1:}\quad x&=0+0.1\times2+0.134=0.334,\\
+\text{걸음 2:}\quad x&=0.334+0.1\times1.666-0.224=0.277,\\
+\text{걸음 3:}\quad x&=0.277+0.1\times1.723+0.358=0.807.
+\end{aligned}
+$$
+
+Noise 때문에 뒤로 가는 걸음도 있지만, score 항이 걸음마다 평균 2 쪽으로 옮긴다.
+</Callout>
+
 Noise 없이 score만 따라가면 모든 점이 가까운 봉우리의 꼭대기로 모인다.
 Noise를 함께 더하면 점들이 봉우리 둘레에 퍼지고, 걸음을 충분히 작게 잡아 오래 되풀이하면 $x$의 분포가 $p$에 가까워진다.
 
@@ -774,6 +865,29 @@ x_r=\sqrt{\bar\alpha_r}\hat x_0+\sqrt{1-\bar\alpha_r}\hat\epsilon.
 $$
 
 두 번째 식은 원본 추정과 예측 noise를 $r$의 noise 수준에 맞는 비율로 다시 섞는다.
+
+<Callout type="example">
+$\bar\alpha$가 $0.64\to0.81\to0.95$인 세 시점을 방문한다고 하자.
+현재 $x_t=1.9$이고 신경망의 예측이 $\hat\epsilon=0.5$였다.
+
+$$
+\begin{aligned}
+\text{걸음 1:}\quad \hat x_0&=\frac{1.9-\sqrt{0.36}\times0.5}{\sqrt{0.64}}=2,\qquad x_r=\sqrt{0.81}\times2+\sqrt{0.19}\times0.5\approx2.018.
+\end{aligned}
+$$
+
+이 2.018이 다음 호출의 입력이 되고, 신경망이 이번에는 $\hat\epsilon=0.4$를 냈다고 하자.
+
+$$
+\begin{aligned}
+\text{걸음 2:}\quad \hat x_0&=\frac{2.018-\sqrt{0.19}\times0.4}{\sqrt{0.81}}\approx2.048,\qquad x_r=\sqrt{0.95}\times2.048+\sqrt{0.05}\times0.4\approx2.086.
+\end{aligned}
+$$
+
+어느 걸음에도 새로 뽑는 noise가 없다.
+같은 $x_t$에서 시작하면 항상 같은 값에 도착한다.
+</Callout>
+
 신경망이 예측한 noise가 실제로 섞인 noise와 같다면, $r$이 $t$에서 얼마나 멀든 $x_r$은 원본에 같은 noise를 $r$의 비율로 섞은 값과 정확히 같다.
 실제 예측은 정확하지 않고 시점마다 달라지므로, 한 번의 예측으로 멀리 건너뛸수록 오차가 커진다.
 그래서 걸음 수를 지나치게 줄이면 DDIM에서도 표본 품질이 떨어진다.
@@ -796,14 +910,8 @@ DDIM은 걸음 수를 1,000에서 100으로 줄여도 FID가 4.04에서 4.16으�
 Noise를 더하면서 건너뛰면 같은 걸음 수에서 FID가 훨씬 높다.
 큰 걸음과 단계마다 더하는 noise가 겹칠 때 품질이 가장 크게 떨어진다.
 
-<Callout type="example">
-현재 $x_t=1.9$, $\bar\alpha_t=0.64$, $\hat\epsilon=0.5$라면 원본 추정은 $\hat x_0=2$다.
-다음에 방문할 시점의 $\bar\alpha_r=0.81$이라면 $x_r=0.9\times2+\sqrt{0.19}\times0.5\approx2.018$이다.
-이 값은 다음 모델 호출의 입력이 된다.
-</Callout>
-
 이 결정론적 갱신은 연속 시간의 틀과도 이어진다.
-Score SDE는 reverse SDE와 같은 시점별 분포 $p_t$를 만들면서 무작위 항이 없는 상미분방정식(ordinary differential equation, ODE)이 있음을 보이고, 이를 probability flow ODE라 불렀다.
+Score SDE는 reverse SDE와 같은 시점별 분포 $p_t$를 만들면서 무작위 항이 없는 미분방정식, 곧 상미분방정식(ordinary differential equation, ODE)이 있음을 보이고, 이를 probability flow ODE라 불렀다.
 
 $$
 dx=\left[f(x,t)-\frac12g(t)^2\nabla_x\log p_t(x)\right]dt.
@@ -825,7 +933,7 @@ Reverse SDE와 비교하면 무작위 항 $g(t)\,d\bar w$가 없고 score 항의
 <path d="M74 115.6 H78" stroke="#94a3b8" fill="none"/><text x="16" y="119.6" text-anchor="end" font-size="12" fill="#64748b">2</text>
 <path d="M74 68.3 H78" stroke="#94a3b8" fill="none"/><text x="16" y="72.3" text-anchor="end" font-size="12" fill="#64748b">4</text>
 <text x="78" y="280" text-anchor="middle" font-size="13" fill="#64748b">t = 0 (데이터)</text>
-<text x="522" y="280" text-anchor="middle" font-size="13" fill="#64748b">t = T (noise)</text>
+<text x="522" y="280" text-anchor="middle" font-size="13" fill="#64748b">t = 1 (noise)</text>
 <path d="M350 24 H250" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10b-o1)"/>
 <text x="300" y="15" text-anchor="middle" font-size="13" fill="#0f172a">생성 방향</text>
 <text x="16" y="32" text-anchor="end" font-size="13" fill="#64748b">x</text>
