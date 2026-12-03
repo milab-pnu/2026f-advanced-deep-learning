@@ -396,7 +396,15 @@ $$
 \mathbf d_c=K^{-1}\begin{pmatrix}u\\ v\\ 1\end{pmatrix}=\begin{pmatrix}(u-c_x)/f_x\\ (v-c_y)/f_y\\ 1\end{pmatrix}.
 $$
 
-이 방향을 세계 좌표로 돌리면 $\mathbf d=R^\top\mathbf d_c$이고, 광선은 카메라 중심 $\mathbf o$에서 출발한다.
+이 픽셀에 찍히는 점의 카메라 좌표는 깊이 $Z_c$에 따라 $\mathbf X_c=Z_c\,\mathbf d_c$다.
+$\mathbf X_c=R\mathbf X_w+\mathbf t$를 $\mathbf X_w$에 대해 풀어 세계 좌표로 옮긴다.
+
+$$
+\mathbf X_w=R^\top(\mathbf X_c-\mathbf t)=-R^\top\mathbf t+Z_c\,R^\top\mathbf d_c=\mathbf o+Z_c\,\mathbf d.
+$$
+
+방향은 $\mathbf d=R^\top\mathbf d_c$이고, 광선은 카메라 중심 $\mathbf o$에서 출발한다.
+$Z_c$를 매개변수 $t$로 쓰면 다음과 같다.
 
 $$
 \mathbf r(t)=\mathbf o+t\,\mathbf d,\qquad t>0.

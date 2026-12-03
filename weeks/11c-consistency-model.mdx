@@ -241,6 +241,17 @@ Distribution matching distillation(DMD)은 noise와 이미지의 대응을 강�
 가령 두 noise에서 나온 고양이와 강아지의 대응을 맞바꾸면 생성 이미지의 분포는 그대로지만, 각 noise에 지정한 끝점은 달라진다.
 
 DMD가 최소화하는 것은 두 분포 사이의 KL divergence이고, 그 gradient는 두 score의 차로 쓸 수 있다.
+Student의 출력을 $x=G_\theta(z)$, 그 분포를 $p_\theta$, 데이터 분포를 $p_{\mathrm{data}}$라 하고 각 분포의 score를 $s(x)=\nabla_x\log p(x)$로 쓰자.
+
+$$
+\mathrm{KL}(p_\theta\,\|\,p_{\mathrm{data}})=\mathbb E_z\bigl[\log p_\theta(x)-\log p_{\mathrm{data}}(x)\bigr],
+\qquad
+\nabla_\theta\mathrm{KL}=\mathbb E_z\Bigl[\bigl(s_\theta(x)-s_{\mathrm{data}}(x)\bigr)\frac{\partial x}{\partial\theta}\Bigr].
+$$
+
+둘째 식은 첫째 식을 $x=G_\theta(z)$를 거쳐 미분한 것이다.
+$\log p_\theta$가 $\theta$에 직접 의존하는 항은 $\mathbb E[\nabla_\theta\log p_\theta(x)]=0$이어서 사라진다.
+Gradient descent는 이 gradient의 반대 방향으로 가므로, 표본 $x$는 $s_{\mathrm{data}}-s_\theta$ 방향으로 움직인다.
 실제 이미지와 생성 이미지의 분포는 겹치지 않는 곳이 많아 score를 그대로 비교할 수 없다.
 그래서 student가 만든 이미지에 noise를 더해 두 분포가 겹치게 한 뒤 같은 위치에서 두 score를 비교한다.
 고정한 teacher는 데이터 쪽 score를 추정하고, 따로 학습하는 diffusion model은 현재 student의 생성 분포 쪽 score를 추정한다.

@@ -44,9 +44,9 @@ $$
 평균이 실제로 어떤 방향이 되는지 점 네 개로 계산해 보자.
 
 <Callout type="example">
-2차원에 noise 점 $z_1=(0,1)$, $z_2=(0,-1)$과 데이터 점 $y_1=(2,-1)$, $y_2=(2,1)$이 있다고 하자(교육용 가상 예시).
+2차원에 noise 점 $z_1=(0,1)$, $z_2=(0,-1)$과 데이터 점 $y_1=(2,1)$, $y_2=(2,-1)$이 있다고 하자(교육용 가상 예시).
 Independent coupling이면 네 조합이 1/4씩 뽑힌다.
-그 가운데 $z_1\to y_1$의 방향은 $(2,-2)$, $z_2\to y_2$의 방향은 $(2,2)$다.
+그 가운데 $z_1\to y_2$의 방향은 $(2,-2)$, $z_2\to y_1$의 방향은 $(2,2)$다.
 두 직선은 $t=0.5$에 같은 점 $(1,0)$을 지난다.
 이 입력에서 두 목표는 반반으로 나오므로, 모델이 배우는 velocity는 평균인 $(2,0)$이다.
 어느 쌍의 방향도 아닌 수평 방향이다.
@@ -59,7 +59,7 @@ Independent coupling이면 네 조합이 1/4씩 뽑힌다.
 그림 왼쪽에서 회색 점선은 독립으로 짝지은 직선이고, 파란색과 주황색 곡선은 이 velocity field를 따라간 궤적이다.
 
 <figure class="lecture-figure lecture-figure--wide">
-<svg viewBox="0 0 600 270" role="img" aria-label="본문 예시의 reflow 전후. 왼쪽 패널(reflow 전, 1-rectified flow)에는 왼편 noise 점 z1(위)과 z2(아래), 오른편 데이터 점 y2(위)와 y1(아래)이 있고, 독립으로 짝지은 네 직선이 회색 점선으로 그려져 있다. 그 가운데 z1에서 y1, z2에서 y2로 가는 두 직선은 가운데에서 교차한다. 색 선은 생성 궤적이다. z1 부근의 파란 궤적 중 두 개는 거의 수평이고 두 개는 가로축 가까이 내려갔다가 다시 올라간다. z2 부근의 주황 궤적들은 대칭으로 휘어 y1 부근에 도착한다. z1과 z2에서 각각 나간 검은 점선 화살표는 Euler 한 step의 이동으로, 둘 다 두 데이터 점의 가운데인 (2, 0)의 × 표시에 떨어진다. 오른쪽 패널(reflow 후, 2-rectified flow)에는 z1에서 y2로 가는 파란 수평선과 z2에서 y1로 가는 주황 수평선만 있고, Euler 한 step이 끝점과 일치한다." xmlns="http://www.w3.org/2000/svg" font-family="ui-sans-serif, system-ui, sans-serif">
+<svg viewBox="0 0 600 270" role="img" aria-label="본문 예시의 reflow 전후. 왼쪽 패널(reflow 전, 1-rectified flow)에는 왼편 noise 점 z1(위)과 z2(아래), 오른편 데이터 점 y1(위)와 y2(아래)이 있고, 독립으로 짝지은 네 직선이 회색 점선으로 그려져 있다. 그 가운데 z1에서 y2, z2에서 y1로 가는 두 직선은 가운데에서 교차한다. 색 선은 생성 궤적이다. z1 부근의 파란 궤적 중 두 개는 거의 수평이고 두 개는 가로축 가까이 내려갔다가 다시 올라간다. z2 부근의 주황 궤적들은 대칭으로 휘어 y2 부근에 도착한다. z1과 z2에서 각각 나간 검은 점선 화살표는 Euler 한 step의 이동으로, 둘 다 두 데이터 점의 가운데인 (2, 0)의 × 표시에 떨어진다. 오른쪽 패널(reflow 후, 2-rectified flow)에는 z1에서 y1로 가는 파란 수평선과 z2에서 y2로 가는 주황 수평선만 있고, Euler 한 step이 끝점과 일치한다." xmlns="http://www.w3.org/2000/svg" font-family="ui-sans-serif, system-ui, sans-serif">
 <defs>
 <marker id="rf-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0f172a"/></marker>
 </defs>
@@ -100,21 +100,21 @@ Independent coupling이면 네 조합이 1/4씩 뽑힌다.
 </g>
 <g font-size="14" fill="#0f172a">
 <text x="38" y="70" text-anchor="end">z₁</text><text x="38" y="230" text-anchor="end">z₂</text>
-<text x="272" y="70">y₂</text><text x="272" y="230">y₁</text>
+<text x="272" y="70">y₁</text><text x="272" y="230">y₂</text>
 <text x="333" y="70" text-anchor="end">z₁</text><text x="333" y="230" text-anchor="end">z₂</text>
-<text x="567" y="70">y₂</text><text x="567" y="230">y₁</text>
+<text x="567" y="70">y₁</text><text x="567" y="230">y₂</text>
 </g>
 <text x="155" y="262" font-size="13" text-anchor="middle" fill="#64748b">점선: 독립으로 짝지은 학습 직선 · 색 선: 생성 궤적</text>
-<text x="450" y="262" font-size="13" text-anchor="middle" fill="#64748b">새 쌍 (z₁, y₂), (z₂, y₁)의 직선</text>
+<text x="450" y="262" font-size="13" text-anchor="middle" fill="#64748b">새 쌍 (z₁, y₁), (z₂, y₂)의 직선</text>
 </svg>
 <figcaption>앞의 예시에서 각 점을 표준편차 0.15의 Gaussian으로 두고 ODE를 수치로 풀어 그렸다. 색 선은 각 noise 덩어리에서 출발한 입자 네 개의 궤적이다. 왼쪽에서는 위쪽 덩어리의 아래편에서 출발한 입자가 가로축 가까이에서 방향을 바꾸고, Euler 한 step은 두 데이터 점의 평균 (2, 0)에 떨어진다. 오른쪽은 덩어리의 중심점끼리 다시 짝지은 이상화된 경우다.</figcaption>
 </figure>
 
-그림 왼쪽에서 $z_1$ 위편에서 출발한 두 궤적은 거의 수평으로 가서 $y_2$ 부근에 도착한다.
-아래편에서 출발한 두 궤적은 $y_1$ 방향으로 내려가다가 가로축에 닿기 전에 방향을 바꿔 $y_2$ 부근으로 올라간다.
+그림 왼쪽에서 $z_1$ 위편에서 출발한 두 궤적은 거의 수평으로 가서 $y_1$ 부근에 도착한다.
+아래편에서 출발한 두 궤적은 $y_2$ 방향으로 내려가다가 가로축에 닿기 전에 방향을 바꿔 $y_1$ 부근으로 올라간다.
 수직 좌표가 0인 가로축에서는 대칭인 두 방향이 상쇄되어 velocity의 수직 성분이 0이다.
 가로축 자체가 하나의 경계가 되므로 축보다 높은 곳에서 출발한 궤적은 높은 쪽에, 낮은 곳에서 출발한 궤적은 낮은 쪽에 남는다.
-폭이 좁아 두 덩어리의 겹침이 작으므로 중심끼리 보면 $z_1$은 $y_2$에, $z_2$는 $y_1$에 대응한다.
+폭이 좁아 두 덩어리의 겹침이 작으므로 중심끼리 보면 $z_1$은 $y_1$에, $z_2$는 $y_2$에 대응한다.
 
 ### 1-3. 휜 궤적의 이산화 오차
 
@@ -164,9 +164,10 @@ $$
 
 [원본 그림](https://github.com/lqiang67/rectified-flow/blob/main/assets/rf_toy_illustration.png) · [그림 이용 조건](https://github.com/lqiang67/rectified-flow/blob/main/LICENSE)
 
-앞의 수치 예처럼 위아래 덩어리를 각각 중심점으로 대표하면 새 쌍은 $(z_1,y_2)$와 $(z_2,y_1)$이다.
+앞의 수치 예처럼 위아래 덩어리를 각각 중심점으로 대표하면 새 쌍은 $(z_1,y_1)$과 $(z_2,y_2)$다.
 두 직선은 높이 1과 $-1$의 수평선이라 교차하지 않는다.
-각 직선 위의 velocity는 처음부터 끝까지 $(2,0)$이고, Euler 한 step이 $z_1+(2,0)=(2,1)=y_2$로 정확히 끝점에 닿는다.
+앞 그림의 오른쪽 패널이 이 경우다.
+각 직선 위의 velocity는 처음부터 끝까지 $(2,0)$이고, Euler 한 step이 $z_1+(2,0)=(2,1)=y_1$로 정확히 끝점에 닿는다.
 
 ### 2-2. 주변 분포 보존과 비용 감소
 
@@ -182,7 +183,7 @@ $u_t$는 각 위치를 지나는 직선 방향의 평균이므로, 어느 위치
 
 Reflow를 되풀이할 때 보존되는 것은 양 끝의 분포다.
 새 끝점 쌍을 직선으로 이으면 중간 시점의 분포는 이전 반복과 달라질 수 있다.
-앞의 예시에서 보존되는 끝점 분포는 $y_1$과 $y_2$가 각각 확률 $1/2$로 나오는 분포다.
+앞의 예시에서 보존되는 끝점 분포는 $y_2$과 $y_1$가 각각 확률 $1/2$로 나오는 분포다.
 점을 Gaussian으로 넓힌 경우에는 두 Gaussian을 절반씩 섞은 분포가 보존된다.
 
 둘째, 이동 비용이 늘지 않는다.
@@ -193,10 +194,29 @@ $$
 $$
 
 이 부등식에는 두 번의 평균이 들어간다.
-새 쌍의 변위 $\hat y-z$는 궤적 위 velocity를 시간에 대해 평균한 것이고, 휜 길의 양 끝을 잇는 직선은 그 길보다 짧다.
-다시 각 시점에서 보면, 궤적의 velocity는 그 점을 지나는 직선 velocity들의 조건부 평균이다.
-볼록한 함수는 평균을 먼저 낸 뒤 계산한 값이 각 값에 함수를 적용한 뒤 평균한 값보다 크지 않다.
-두 평균에 이 성질을 차례로 적용하면 부등식을 얻는다.
+새 쌍의 변위는 궤적 위 velocity를 시간에 대해 평균한 것이고, 그 velocity는 그 점을 지나는 직선 velocity들의 조건부 평균이다.
+
+$$
+\hat y-z=\int_0^1u_t(Z_t)\,dt,\qquad u_t(Z_t)=\mathbb{E}\bigl[\,y-z\mid x_t=Z_t\,\bigr].
+$$
+
+볼록한 함수는 평균을 먼저 낸 뒤 계산한 값이 각 값에 함수를 적용한 뒤 평균한 값보다 크지 않다(Jensen 부등식).
+두 평균에 이 성질을 차례로 적용한다.
+
+$$
+\begin{aligned}
+\mathbb{E}\bigl[c(\hat y-z)\bigr]
+&=\mathbb{E}\Bigl[c\Bigl(\int_0^1u_t(Z_t)\,dt\Bigr)\Bigr]
+\le\int_0^1\mathbb{E}\bigl[c(u_t(Z_t))\bigr]dt\\
+&=\int_0^1\mathbb{E}\bigl[c(u_t(x_t))\bigr]dt
+\le\int_0^1\mathbb{E}\bigl[c(y-z)\bigr]dt
+=\mathbb{E}\bigl[c(y-z)\bigr].
+\end{aligned}
+$$
+
+첫 부등식은 시간에 대한 평균에, 둘째 부등식은 조건부 평균 $u_t(x_t)=\mathbb{E}[y-z\mid x_t]$에 Jensen 부등식을 쓴 것이다.
+둘째 줄의 등호는 첫째 성질, 곧 $Z_t$와 $x_t$의 분포가 같다는 데서 나온다.
+휜 길의 양 끝을 잇는 직선이 그 길보다 짧다는 것이 첫 부등식의 뜻이다.
 앞의 예시의 교차점에서 두 방향 $(2,-2)$와 $(2,2)$의 크기는 각각 약 2.83이지만 평균 $(2,0)$의 크기는 2다.
 제곱 비용 $\lVert\hat y-z\rVert^2$로 보면 독립 쌍 네 개의 평균은 $(8+4+4+8)/4=6$이고, reflow 후의 쌍은 둘 다 4다.
 
@@ -224,7 +244,16 @@ $$
 \sum_{k=1}^{K}S_k\le\mathbb{E}\big[\lVert y-z\rVert^2\big]
 $$
 
-Reflow를 한 번 할 때마다 제곱 비용은 적어도 새 flow의 $S$만큼 줄어든다.
+이 상한은 두 단계로 나온다.
+궤적 위 velocity의 제곱을 시간에 대해 평균하면, 평균 velocity $\hat y-z$의 제곱과 그 둘레의 흩어짐으로 나뉜다.
+
+$$
+\int_0^1\mathbb{E}\bigl\lVert\tfrac{d}{dt}Z_t\bigr\rVert^2dt=\mathbb{E}\lVert\hat y-z\rVert^2+S.
+$$
+
+좌변은 제곱 비용에 쓴 앞의 둘째 부등식에 따라 $\mathbb{E}\lVert y-z\rVert^2$ 이하다.
+따라서 $\mathbb{E}\lVert y-z\rVert^2-\mathbb{E}\lVert\hat y-z\rVert^2\ge S$, 곧 reflow를 한 번 할 때마다 제곱 비용은 적어도 새 flow의 $S$만큼 줄어든다.
+이 부등식을 $k=1$부터 $K$까지 더하면 좌변은 처음 비용에서 마지막 비용을 뺀 값이 되어 위의 합 부등식을 얻는다.
 비용은 0 아래로 내려갈 수 없으므로 $S$가 큰 채로 계속 남을 수 없고, 처음 $K$개 가운데 가장 곧은 flow의 $S$는 $\mathbb{E}\lVert y-z\rVert^2/K$ 이하다.
 </Details>
 

@@ -106,6 +106,15 @@ $$
 
 모델의 noise 예측은 classifier-free guidance(CFG)를 적용한 값 $\hat\epsilon=\epsilon_u+s(\epsilon_c-\epsilon_u)$를 쓴다.
 $\epsilon_c$와 $\epsilon_u$는 같은 $x_t$에서 텍스트 조건이 있을 때와 없을 때의 예측이고, $s$는 guidance scale이다.
+Diffusion의 학습 손실 $\lVert\hat\epsilon(x_t,t,c)-\epsilon\rVert^2$을 $\theta$로 그대로 미분하면 세 항의 곱이 나온다.
+
+$$
+\nabla_\theta L_{\mathrm{Diff}}=\mathbb{E}_{t,\epsilon}\Bigl[w(t)\,\bigl(\hat\epsilon(x_t,t,c)-\epsilon\bigr)\,\frac{\partial\hat\epsilon}{\partial x_t}\,\frac{\partial x}{\partial\theta}\Bigr].
+$$
+
+차례로 noise의 차, U-Net 출력을 입력으로 미분한 Jacobian, 렌더러의 Jacobian이다.
+상수 $\partial x_t/\partial x=\sqrt{\bar\alpha_t}$는 $w(t)$에 넣었다.
+DreamFusion은 가운데 U-Net Jacobian이 계산하기 비싸고 noise가 작은 수준에서 조건이 나쁘다고 보고, 이 항을 뺀 gradient를 썼다.
 SDS는 각 픽셀에서 예측한 noise와 실제로 넣은 noise의 차를 구하고, 시간별 가중치 $w(t)$를 곱한다.
 렌더러를 통해 이 신호를 장면 파라미터 $\theta$의 gradient로 바꾸면 다음과 같다.
 
@@ -150,8 +159,7 @@ DreamFusion은 모델의 score가 정확할 때 이 방향이 시간별 $\mathrm
 
 <Details summary="SDS gradient가 KL divergence의 gradient인 이유">
 
-Noise 예측의 제곱 오차를 장면에 대해 그대로 미분하면 U-Net의 입력에 대한 미분까지 필요하다.
-SDS는 고정된 U-Net의 출력에서 목표 분포의 score를 바로 읽으므로, 렌더러만 역전파한다.
+U-Net Jacobian을 뺀 gradient가 무엇을 줄이는지는 score로 읽으면 드러난다.
 Score는 log density를 입력에 대해 미분한 벡터이고, noise 예측에 대응하는 score는 $\hat s(x_t)=-\hat\epsilon/\sqrt{1-\bar\alpha_t}$다.
 CFG를 적용하면 이 식은 guidance로 조정된 목표의 score를 근사한다.
 
@@ -317,7 +325,7 @@ SV3D와 CAT3D에서는 시점 이미지를 생성한 뒤에도 물체나 장면�
 
 먼저 시점 생성 없이 입력 사진 한 장만 쓰는 경우다.
 LRM(Large Reconstruction Model)은 사진 한 장을 입력받아 물체 전체의 triplane NeRF를 예측한다.[^lrm]
-Transformer가 이미지의 patch feature에서 세 평면에 저장할 feature를 만들고, 공유 MLP가 그 평면을 읽어 3D 점의 색과 density를 낸다.
+Transformer가 이미지의 patch feature에서 세 평면에 저장할 feature $(3\times64\times64\times80)$을 만들고, 공유 MLP가 그 평면을 읽어 3D 점의 색과 density를 낸다.
 학습 때는 입력 사진의 카메라와 다른 세 카메라에서 렌더링해, 각 카메라의 정답 이미지와 비교한다.
 앞면이 잘 맞아도 다른 각도에서 드러나는 형상과 무늬가 어긋나면 그 오차가 손실에 남는다.
 LRM은 Objaverse의 합성 자산과 MVImgNet의 촬영 영상으로 이런 대응을 학습했다.
@@ -406,9 +414,11 @@ Hunyuan3D 2.0은 사진 한 장에서 형상과 texture를 따로 만든다.[^hu
 먼저 Hunyuan3D-DiT가 texture 없는 mesh를 생성하고, 그다음 Hunyuan3D-Paint가 그 mesh에 texture를 입힌다.
 
 형상 쪽의 latent는 격자가 아니라 순서 없는 벡터의 집합이다.
-ShapeVAE의 encoder는 표면에서 뽑은 point cloud의 좌표와 법선을 받아 cross-attention으로 정해진 개수의 latent token에 모은다.
+ShapeVAE의 encoder는 표면에서 뽑은 point cloud의 좌표와 법선을 받는다.
 모서리처럼 형상이 급하게 변하는 곳에서는 점을 더 많이 뽑는다.
-Decoder는 임의의 3D 점에서 SDF를 예측하고, marching cubes가 그 SDF에서 mesh를 뽑는다.
+이 point cloud에서 farthest point sampling으로 점 일부를 고르게 골라 query로 삼고, 각 query가 cross-attention으로 point cloud 전체를 읽어 latent token 하나가 된다.
+Token 하나는 고른 점 주변의 형상을 요약한 벡터이고, token의 수는 고른 점의 수로 정해진다.
+Decoder에서는 질의한 3D 점이 latent token 전체를 cross-attention으로 읽어 그 점의 SDF 값을 내고, marching cubes가 그 SDF에서 mesh를 뽑는다.
 Hunyuan3D-DiT는 이 latent token을 생성하는 Transformer이고, 학습 목표는 noise와 데이터를 직선으로 잇는 flow matching이다.
 Token에 순서가 없으므로 position embedding은 쓰지 않는다.
 조건 이미지는 DINOv2로 encoding한다.
