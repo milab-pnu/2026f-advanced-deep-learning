@@ -33,7 +33,8 @@ Explicit 표현은 형상을 이루는 값(꼭짓점 좌표, 격자 칸의 값)�
 Neural implicit 표현은 신경망 가중치를 저장하고, 필요한 좌표마다 값을 계산한다.
 두 축은 서로 다르다.
 예를 들어 voxel은 공간 전체에 값을 두지만 그 값을 직접 저장하므로, 저장 방식으로 보면 explicit 표현이다.
-다만 여기서 인용한 서베이처럼 occupancy나 SDF 값을 담은 격자를 implicit 표현으로 분류하는 문헌도 있다.
+그림의 출처인 서베이는 occupancy나 SDF(signed distance function) 값을 담은 격자를 implicit 표현으로 분류한다.
+이 노트는 값을 직접 저장하면 explicit 표현이라 부른다.
 
 각 표현을 볼 때는 네 가지를 묻는다.
 
@@ -46,6 +47,8 @@ Neural implicit 표현은 신경망 가중치를 저장하고, 필요한 좌표�
 
 Explicit 표현에서는 저장한 값이 곧 형상이다.
 값을 읽기만 하면 형상이 나오는 대신, 저장할 값의 수가 해상도를 정한다.
+세부 구조를 더 담으려면 해당 영역에 꼭짓점, 칸, 점을 더 배정해야 한다.
+Mesh와 point cloud는 굴곡이 큰 곳에 표본을 집중할 수 있지만, 균일한 dense voxel은 공간 전체의 해상도를 함께 올려야 한다.
 
 ### 2-1. Mesh
 
@@ -109,13 +112,13 @@ Occupancy가 1인 칸을 정육면체로 그리면, 처음의 분류 그림에 �
 Point cloud는 3D 점의 집합 $\{\mathbf p_1,\dots,\mathbf p_N\}$, $\mathbf p_i\in\mathbb R^3$이다.
 점마다 색이나 법선(표면에 수직인 방향)을 함께 둘 수 있다.
 LiDAR나 3D 스캐너의 거리 측정값을 좌표로 옮기면 point cloud를 얻는다.
-Depth 카메라의 깊이 영상도 카메라 파라미터를 알면 같은 방식으로 점 집합으로 바꿀 수 있다.
+Depth 카메라의 깊이 이미지도 카메라 파라미터를 알면 같은 방식으로 점 집합으로 바꿀 수 있다.
 
 점 사이에는 연결이 없다.
 그래서 point cloud에는 표면이 없고, 점을 그대로 화면에 찍으면 점 사이가 비어 구멍이 보인다.
 또 같은 형상이라도 점을 나열하는 순서가 $N!$가지다.
 점의 저장 순서는 형상의 성질이 아니다.
-따라서 물체 전체를 분류할 때는 순서를 바꿔도 범주가 같아야 하고, 점마다 라벨을 붙일 때는 점과 함께 출력 라벨의 순서도 바뀌어야 한다.
+따라서 물체를 분류하는 신경망은 점의 순서를 바꿔도 같은 답을 내야 한다.
 PointNet의 분류 모델은 모든 점에 같은 다층 퍼셉트론(multi-layer perceptron, MLP)을 따로 적용해 점마다 feature를 만들고, 채널마다 모든 점의 최댓값을 취하는 max pooling으로 점들을 하나로 모은다.[^pointnet]
 최댓값은 입력 순서와 무관한 대칭 함수이므로 출력이 순서에 영향을 받지 않는다.
 
@@ -126,10 +129,7 @@ PointNet의 분류 모델은 모든 점에 같은 다층 퍼셉트론(multi-laye
 반면 세 feature를 순서대로 이어 붙여 MLP에 넣으면 순서가 바뀔 때 입력 벡터가 달라진다.
 </Callout>
 
-세부 구조를 더 담으려면 해당 영역에 꼭짓점, 칸, 점을 더 배정해야 한다.
-Mesh와 point cloud는 굴곡이 큰 곳에 표본을 집중할 수 있지만, 균일한 dense voxel은 공간 전체의 해상도를 함께 올려야 한다.
-
-## 3. 좌표 함수와 3D 장면
+## 3. Neural field
 
 Neural implicit 표현은 형상을 값의 목록 대신 함수로 나타낸다.
 좌표 $\mathbf x\in\mathbb R^3$를 넣으면 그 점의 값을 내는 신경망 $f_\theta(\mathbf x)$를 학습하고, 가중치 $\theta$만 저장한다.
@@ -139,7 +139,7 @@ Neural implicit 표현은 형상을 값의 목록 대신 함수로 나타낸다.
 
 ### 3-1. SDF와 occupancy
 
-SDF(signed distance function)는 점에서 가장 가까운 표면까지의 거리에 부호를 붙인 함수다.
+SDF는 점에서 가장 가까운 표면까지의 거리에 부호를 붙인 함수다.
 DeepSDF의 규약에서는 물체 안쪽이 음수, 바깥이 양수이고, 표면은 값이 0인 점들의 집합 $\{\mathbf x: f(\mathbf x)=0\}$이다.
 이 집합을 0 등위면(zero level set)이라 한다.
 
@@ -153,9 +153,15 @@ DeepSDF의 규약에서는 물체 안쪽이 음수, 바깥이 양수이고, 표�
 
 SDF는 topology를 자유롭게 바꾼다.
 두 구의 SDF 중 최솟값을 택하면 어느 한 구 안에서라도 음수가 되므로, 그 0 등위면은 합집합의 경계를 나타낸다.
-구가 겹칠 때 이 함수의 절댓값은 내부에서 합집합 경계까지의 정확한 거리와 다를 수 있다.
 두 구의 중심을 서로 가까이 옮기면 함수 값은 연속적으로 바뀌는데, 0 등위면은 떨어진 두 덩어리에서 붙은 한 덩어리로 바뀐다.
 Mesh라면 면을 끊고 잇는 이산적인 수술이 필요한 변화다.
+
+<Callout type="example">
+반지름 1인 두 구의 중심이 $(\pm1.5,0,0)$이면 원점에서 두 SDF는 모두 $0.5$이고 최솟값도 $0.5$다.
+원점이 바깥이므로 두 구는 떨어져 있다.
+중심을 $(\pm0.8,0,0)$으로 옮기면 원점의 값은 $-0.2$가 되어 원점이 안쪽이 되고, 두 구는 한 덩어리로 붙는다.
+중심을 옮기는 동안 원점의 값은 $0.5$에서 $-0.2$로 연속적으로 변했고, 0을 지나는 순간 0 등위면의 topology가 바뀌었다.
+</Callout>
 
 Occupancy는 점이 물체 안에 있을 확률 $o(\mathbf x)\in[0,1]$이다.
 Occupancy Networks는 이 확률을 신경망으로 나타내고, 점마다 안팎을 맞히는 이진 분류로 학습한다.
@@ -164,15 +170,17 @@ Occupancy Networks는 이 확률을 신경망으로 나타내고, 점마다 안�
 두 표현 모두 3D 데이터에서 뽑은 점과 그 점의 정답 값(SDF 값이나 안팎)의 쌍으로 학습한다.
 형상 하나마다 신경망 하나를 학습할 수도 있지만, DeepSDF는 형상마다 latent code $\mathbf z$를 하나씩 두고 $f_\theta(\mathbf z,\mathbf x)$로 여러 형상을 한 신경망에 담는다.
 Latent code는 신경망 가중치와 함께 학습한다.
-이렇게 하면 의자 수천 개를 담은 모델의 크기가 7.4 MB다.
-앞에서 계산한 비압축 $512^3$ occupancy 격자 하나(약 16.8 MB)의 절반이 안 되는 크기다.
+DeepSDF에는 encoder가 없다.
+학습에 없던 형상을 나타낼 때는 신경망 가중치를 고정하고, 그 형상에서 얻은 SDF 표본에 맞도록 $\mathbf z$만 gradient descent로 찾는다.
+이렇게 하면 의자 수천 개를 담은 모델 하나의 크기가 7.4 MB다.
+앞에서 계산한 비압축 $512^3$ occupancy 격자는 형상 하나에 약 16.8 MB였으니, 그 절반이 안 되는 크기에 수천 개가 들어간다.
 
 ### 3-2. 등위면에서 mesh 추출
 
 게임 엔진에 삼각형 표면을 넘기려면 implicit 표현에서 mesh를 추출해야 한다.
 표준 방법은 marching cubes다.[^marching-cubes]
 
-1. 공간을 격자로 나누고, 격자의 모든 꼭짓점에서 함수 값(SDF, occupancy, density)을 계산한다.
+1. 공간을 격자로 나누고, 격자의 모든 꼭짓점에서 함수 값(SDF나 occupancy)을 계산한다.
 2. 작은 정육면체(cube) 하나를 본다.
    꼭짓점 8개가 각각 안쪽인지 바깥쪽인지에 따라 $2^8=256$가지 경우가 생긴다.
    미리 만든 표가 경우마다 어느 변을 표면이 지나는지와 그 변들을 잇는 삼각형을 알려 준다.
@@ -196,7 +204,7 @@ SDF로 쓴 구라면 이렇게 구한 꼭짓점들이 구면 근처에 놓이고
 Marching cubes로 얻는 표면은 선택한 등위값과 격자 간격에 따라 달라진다.
 격자보다 가는 구조는 사라지고, 해상도가 아주 높지 않으면 날카로운 모서리가 뭉개진다.
 표준 marching cubes를 학습 뒤에만 적용하면, 추출한 mesh에서 잰 오차가 학습 중 신경망에 전달되지 않는다.
-그래서 mesh 추출 과정을 미분 가능한 층으로 바꿔 학습 안에 넣는 방법들도 나왔다.
+그래서 등위면 추출을 미분 가능하게 만들어 학습 안에 넣는 방법이 나왔고, FlexiCubes가 그 예다.[^flexicubes]
 
 ### 3-3. 격자와 신경망을 결합한 표현
 
@@ -233,6 +241,14 @@ EG3D가 표현력 실험에 쓴 크기 $N=512$, $C=48$이면 triplane의 값은 
 그 칸에 저장된 $F$차원 feature 8개를 trilinear 보간하고, 모든 해상도의 결과를 이어 붙여 작은 MLP에 넣는다.
 격자마다 저장할 벡터 수를 $T$개로 제한하므로, 모든 격자의 학습 변수 수를 합해도 $T\times L\times F$를 넘지 않는다.
 
+<Callout type="example">
+Instant-NGP는 $L=16$, $F=2$를 쓰고 $T$를 $2^{14}$에서 $2^{24}$ 사이에서 고른다.
+$T=2^{19}$로 두면 학습 변수는 많아야 $16\times2^{19}\times2=16{,}777{,}216$개다.
+해상도 16인 가장 거친 격자의 꼭짓점은 $17^3=4{,}913$개로 $T$보다 적어, 꼭짓점마다 테이블 칸이 하나씩 돌아간다.
+해상도 512인 격자의 꼭짓점은 $513^3\approx1.35\times10^8$개여서 테이블 한 칸을 평균 약 257개 꼭짓점이 함께 쓴다(계산값).
+질의 한 번의 출력은 해상도마다 $F=2$차원씩, 모두 $L\times F=32$차원 벡터다.
+</Callout>
+
 해상도가 높은 격자에서는 서로 다른 꼭짓점이 같은 테이블 칸에 배정되는 충돌(collision)이 생긴다.
 Instant-NGP는 충돌한 꼭짓점마다 별도 칸을 만들지는 않는다.
 같은 칸을 참조한 점들은 학습할 때 같은 feature에 gradient를 보낸다.
@@ -251,11 +267,10 @@ NeRF는 density를 위치만의 함수 $\sigma(\mathbf x)$로, 색을 위치와 
 Density는 그 점에서 빛이 단위 길이당 얼마나 막히는지를 나타낸다.
 SDF처럼 뚜렷한 0 등위면이 있는 것이 아니라, 형상이 density의 분포로 퍼져 있다.
 
-Radiance field도 여러 방식으로 저장한다.
+Radiance field는 저장 방식이 아니라 저장하는 값의 종류(density와 방향별 색)를 가리킨다.
+그래서 MLP, hybrid 격자, explicit한 Gaussian 집합 어느 쪽으로도 저장할 수 있다.
 NeRF는 장면을 MLP의 가중치에 저장하고, Instant-NGP는 hash grid와 작은 MLP에 나누어 저장한다.
-3D Gaussian Splatting은 신경망 없이, 위치·모양(공분산)·불투명도·방향에 따른 색을 가진 3D Gaussian 수백만 개의 집합으로 장면을 나타낸다.[^3dgs]
-Gaussian의 파라미터를 그대로 저장하는 explicit 표현이다.
-각 Gaussian을 화면에 투영한 뒤 픽셀마다 불투명도와 색을 앞에서부터 합성한다.
+3D Gaussian Splatting은 신경망 없이 반투명한 3D Gaussian 수백만 개의 파라미터를 그대로 저장하는 explicit 표현이다.[^3dgs]
 처음의 분류 그림에서 오른쪽의 radiance field와 primitive splatting이 이 두 갈래다.
 
 ## 4. 카메라와 렌더링
@@ -276,14 +291,14 @@ Gaussian의 파라미터를 그대로 저장하는 explicit 표현이다.
 카메라 좌표계의 점 $\mathbf X_c=(X_c,Y_c,Z_c)$를 생각하자.
 카메라 앞에 있는 점은 $Z_c>0$이다.
 
-<figure>
+<figure class="lecture-figure">
 <svg viewBox="0 0 480 244" role="img" aria-label="Pinhole 카메라를 옆에서 본 그림. 왼쪽 끝의 카메라 중심 o에서 오른쪽으로 광축 z가 수평으로 뻗는다. 카메라 중심에서 거리 f만큼 떨어진 곳에 세로로 image plane이 있고, 광축과 만나는 점이 주점이다. 파란 광선이 카메라 중심에서 출발해 image plane의 한 픽셀 (u, v)를 지나 오른쪽 아래로 뻗는다. 광선 위에 주황색 점 X가 있고, 더 먼 곳에 속이 빈 주황색 점이 하나 더 있어 두 점이 같은 픽셀에 찍힌다. 점 X에서 광축까지 내린 점선의 길이가 Y_c, 카메라 중심에서 그 발까지의 거리가 Z_c이고, image plane 위에서 주점과 픽셀 사이 길이가 v − c_y다." xmlns="http://www.w3.org/2000/svg" font-family="ui-sans-serif, system-ui, sans-serif">
 <line x1="40" y1="70" x2="465" y2="70" stroke="#94a3b8" stroke-width="1.5"/>
 <text x="465" y="60" font-size="13" text-anchor="end" fill="#64748b">광축 z</text>
 <line x1="40" y1="30" x2="330" y2="30" stroke="#64748b" stroke-width="1"/>
 <line x1="40" y1="25" x2="40" y2="35" stroke="#64748b" stroke-width="1"/>
 <line x1="330" y1="25" x2="330" y2="35" stroke="#64748b" stroke-width="1"/>
-<text x="235" y="24" font-size="13" text-anchor="middle" fill="#0f172a">Z<tspan font-size="10" dy="3">c</tspan></text>
+<text x="185" y="24" font-size="13" text-anchor="middle" fill="#0f172a">Z<tspan font-size="10" dy="3">c</tspan></text>
 <line x1="140" y1="40" x2="140" y2="190" stroke="#0f172a" stroke-width="2"/>
 <text x="140" y="208" font-size="13" text-anchor="middle" fill="#0f172a">image plane</text>
 <line x1="40" y1="224" x2="140" y2="224" stroke="#64748b" stroke-width="1"/>
@@ -326,7 +341,7 @@ $$
 오른쪽 식의 셋째 행은 양변이 모두 $Z_c$이고, 첫째와 둘째 행을 $Z_c$로 나누면 위의 $u,v$ 식이 된다.
 $Z_c$로 나누는 이 연산 때문에 먼 물체가 작게 찍힌다.
 내부 파라미터는 장면과 무관하고 카메라와 렌즈 설정에만 달려 있다.
-영상을 가로로 두 배 확대하면 픽셀 단위의 $f_x,c_x$도 두 배가 된다.
+이미지를 가로로 두 배 확대하면 픽셀 단위의 $f_x,c_x$도 두 배가 된다.
 세로 방향의 $f_y,c_y$에는 세로 확대 비율을 적용한다.
 
 <Callout type="example">
@@ -408,8 +423,9 @@ $t=8.0$인 점 $(0.96,0.72,3.2)$도 카메라 좌표가 $(0.96,0.72,8.0)$이라 
 
 두 사진에서 같은 표면점이 찍힌 픽셀을 짝지을 수 있고 두 카메라의 위치와 방향, 내부 파라미터를 알면, 두 광선을 같은 좌표계에 그릴 수 있다.
 카메라 중심이 충분히 떨어져 광선 사이에 각도가 생기면 두 광선이 만나는 점에서 깊이를 구한다.
+이 계산을 삼각측량(triangulation)이라 한다.
 실제 측정에는 오차가 있어 두 광선이 정확히 만나지 않을 수 있다.
-이때는 두 사진에 다시 투영한 점이 관측한 픽셀에 가장 가까워지는 3D 위치를 찾는다.
+이때는 두 사진에 다시 투영한 점과 관측한 픽셀 사이의 거리(재투영 오차, reprojection error)가 가장 작은 3D 위치를 찾는다.
 
 ### 4-4. 미분 가능한 렌더링
 
@@ -433,10 +449,13 @@ $$
 
 그러려면 $\mathcal R$을 $\theta$로 미분할 수 있어야 한다.
 NeRF는 radiance field의 렌더링이 자연스럽게 미분 가능하므로, 카메라를 아는 사진 묶음만으로 표현을 최적화할 수 있다고 밝혔다.
-한 표현이 모든 시점의 사진을 동시에 설명해야 하므로, 서로 다른 시점의 픽셀 색을 함께 설명하는 위치에 density를 배치하도록 학습 신호를 받는다.
-관측하지 않은 표면의 형상까지 유일하게 결정되지는 않는다.
+이 학습에는 3D 정답이 필요 없고, 카메라를 아는 사진만 있으면 된다.
 
-3D 정답 없이 사진으로만 3D를 학습할 수 있다는 점이 핵심이다.
+사진 한 장만으로는 깊이가 정해지지 않는다.
+앞의 예에서 첫 카메라의 픽셀 $(380,285)$는 $t=4.0$의 점에 물체가 있든 $t=8.0$의 점에 있든 같은 색으로 설명된다.
+둘째 카메라에서는 두 점이 $(255,285)$와 $(317.5,285)$로 갈라지므로, 두 사진을 모두 맞추는 위치는 하나로 좁혀진다.
+여러 시점의 손실을 함께 줄이면 표현은 모든 사진과 맞는 위치에 density를 두게 된다.
+어느 사진에도 찍히지 않은 표면의 형상은 이 손실로 정해지지 않는다.
 
 모든 표현이 이렇게 학습하기 쉽지는 않다.
 Mesh의 일반적인 rasterization에는 픽셀이 삼각형에 덮이는지를 정하는 이산 연산이 있어 역전파가 막힌다.[^kato]
@@ -466,7 +485,7 @@ Gradient descent는 $\alpha$를 키우는 방향으로 움직여 픽셀을 사�
 | 표현 | 저장하는 것 | 해상도와 메모리 | 표면과 topology | 렌더링 | 주로 쓰이는 곳 |
 |---|---|---|---|---|---|
 | Mesh | 꼭짓점 좌표, 면의 꼭짓점 번호, texture | 꼭짓점 수에 비례, 곳마다 다르게 조절 | 표면이 명시적, topology를 바꾸기 어렵다 | Rasterization | 게임·시뮬레이션 등 실제 도구, 결과물의 최종 형식 |
-| Point cloud | 점 좌표(색, 법선) | 점 수에 비례 | 연결이 없어 표면이 없다 | 점을 찍음(구멍이 생김) | 거리 측정이나 깊이 영상에서 얻은 3D 점 |
+| Point cloud | 점 좌표(색, 법선) | 점 수에 비례 | 연결이 없어 표면이 없다 | 점을 찍음(구멍이 생김) | 거리 측정이나 깊이 이미지에서 얻은 3D 점 |
 | Voxel | 격자 칸의 값(occupancy, 색, feature) | Dense는 $N^3$, sparse는 표면 근처 칸 수 | 칸 크기에 묶인 계단 모양 표면 | Ray casting 또는 mesh로 변환 | 3D convolution으로 다루는 격자 입출력(sparse voxel 포함) |
 | SDF·occupancy | MLP 가중치, 또는 feature 격자와 작은 MLP | MLP는 격자와 무관, hybrid는 격자 메모리 추가 | 등위면, topology가 자유롭다 | Ray casting 또는 marching cubes 후 rasterization | 형상 복원, mesh를 만드는 중간 표현 |
 | Radiance field | 점마다 density와 방향별 색을 내는 MLP, feature 격자(triplane, hash grid) | MLP는 작고 느림, feature 격자는 크고 빠름 | 뚜렷한 표면 없이 density로 퍼짐 | 광선 위의 density와 색 합성 | 사진에서 장면 복원과 새 시점 렌더링 |
@@ -490,6 +509,7 @@ Gradient descent는 $\alpha$를 키우는 방향으로 움직여 픽셀을 사�
 [^marching-cubes]: Lorensen, W. E., & Cline, H. E. (1987). Marching Cubes: A High Resolution 3D Surface Construction Algorithm. *ACM SIGGRAPH Computer Graphics*, 21(4), 163–169. [논문](https://doi.org/10.1145/37402.37422).
 [^hz]: Hartley, R., & Zisserman, A. (2004). Multiple View Geometry in Computer Vision (2nd ed.). *Cambridge University Press*. [책 페이지](https://www.robots.ox.ac.uk/~vgg/hzbook/).
 [^opencv]: OpenCV. (4.13.0). Camera Calibration and 3D Reconstruction. *OpenCV documentation*. [문서](https://docs.opencv.org/4.13.0/d9/d0c/group__calib3d.html).
+[^flexicubes]: Shen, T., Munkberg, J., Hasselgren, J., et al. (2023). Flexible Isosurface Extraction for Gradient-Based Mesh Optimization. *ACM Transactions on Graphics*, 42(4). [논문](https://arxiv.org/abs/2308.05371).
 [^kato]: Kato, H., Ushiku, Y., & Harada, T. (2018). Neural 3D Mesh Renderer. *CVPR*. [논문](https://arxiv.org/abs/1711.07566).
 
 [^cube-figure]: Ryoshoru. (2023). MarchingCubesEdit. *Wikimedia Commons*. [원본](https://commons.wikimedia.org/wiki/File:MarchingCubesEdit.svg) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).

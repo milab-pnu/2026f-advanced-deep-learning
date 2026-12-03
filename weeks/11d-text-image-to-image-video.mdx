@@ -18,8 +18,8 @@ Qwen-Image는 이 구조로 만든 text-to-image 모델이다.[^qwenimage]<Siden
 
 | 신경망 | 입력 | 출력 |
 |---|---|---|
-| VAE encoder | Image $x$ $(512\times512\times3)$ | Latent $z$ $(64\times64\times16)$ |
-| VAE decoder | Denoised latent $(64\times64\times16)$ | Generated image $(512\times512\times3)$ |
+| VAE encoder | 이미지 $x$ $(512\times512\times3)$ | Latent $z$ $(64\times64\times16)$ |
+| VAE decoder | Denoised latent $(64\times64\times16)$ | 생성 이미지 $(512\times512\times3)$ |
 | Text encoder | Token $(L)$ | Text encoding $(L\times3584)$ |
 | Transformer | Noisy latent $z_t$ $(64\times64\times16)$, 시간 $t$, Text encoding | Velocity 예측 $(64\times64\times16)$ |
 
@@ -36,7 +36,7 @@ $L$은 text encoder가 읽는 token 수다.
 | Transformer의 이미지 token | Noisy latent의 token $(1024\times3072)$ | Noisy latent의 token과 이미지의 token $(2048\times3072)$ |
 | 출력 | Velocity 예측 $(64\times64\times16)$ | Velocity 예측 $(64\times64\times16)$ |
 
-Text encoder와 MMDiT block, flow matching은 문장만 넣는 경우로 먼저 설명하고, 이미지를 함께 넣는 경우는 마지막에 다룬다.
+Text encoder와 MMDiT(multimodal diffusion transformer) block, flow matching은 문장만 넣는 경우로 먼저 설명한다.
 Stable Diffusion, DiT와 나란히 놓으면 다음과 같다.
 
 | | Stable Diffusion | DiT | Qwen-Image |
@@ -49,7 +49,7 @@ Stable Diffusion, DiT와 나란히 놓으면 다음과 같다.
 | Latent의 채널 | 4 | 4 | 16 |
 | 출력 | Noise 예측 | Noise 예측과 분산 | Velocity 예측 |
 
-VAE는 영상 생성 모델 Wan의 VAE 구조를 가져와 encoder를 고정하고, 이미지용 decoder만 미세조정했다.
+VAE(variational autoencoder)는 영상 생성 모델 Wan의 VAE 구조를 가져와 encoder를 고정하고, 이미지용 decoder만 미세조정했다.
 가로와 세로를 8분의 1로 줄이는 것은 Stable Diffusion의 VAE와 같고, 채널이 4개에서 16개로 늘었다.
 Transformer는 block이 60개이고 hidden dimension이 3072이며, 파라미터는 200억 개다.
 DiT-XL은 6억 7,500만 개다.
@@ -63,7 +63,7 @@ Prompt를 넣어 얻은 마지막 층의 hidden state $(L\times3584)$가 text en
 기술 보고서는 이 모델을 고른 이유를 셋으로 든다.
 
 - 언어와 이미지의 표현이 이미 맞추어져 있어, 문장만 학습한 언어 모델보다 이미지 생성의 조건으로 쓰기에 알맞다.
-- 언어 모델로서의 능력이 크게 떨어지지 않는다.
+- 이미지를 함께 읽도록 학습했는데도, 문장만 다루는 언어 모델에 견주어 언어 능력이 크게 떨어지지 않는다.
 - 이미지도 입력으로 받으므로 이미지 편집 같은 기능으로 넓힐 수 있다.
 
 ### 1-2. MMDiT block
@@ -71,7 +71,7 @@ Prompt를 넣어 얻은 마지막 층의 hidden state $(L\times3584)$가 text en
 조건이 문장이면 adaLN-Zero만으로는 부족하다.
 adaLN-Zero는 조건 벡터 하나로 모든 token에 같은 scale과 shift를 적용하는데, ‘흰 벽 앞의 갈색 곰 인형’에서 곰이 놓일 위치와 벽이 놓일 위치는 서로 다른 단어를 따라야 한다.
 그래서 문장은 token 단위로 attention에 넣고, 시간처럼 이미지 전체에 걸리는 조건만 adaLN-Zero와 같은 방식으로 넣는다.
-Qwen-Image의 block은 Stable Diffusion 3가 제안한 multimodal diffusion transformer(MMDiT)다.[^sd3]
+Qwen-Image의 block은 Stable Diffusion 3가 제안한 MMDiT다.[^sd3]
 
 <Figure src={mmditBlock.src} alt="Text 경로 c와 이미지 경로 x가 나란히 내려온다. 두 경로가 만든 Q, K, V가 각각 연결되어 중앙의 Attention에 들어가고, 그 아래에서 두 경로가 다시 갈라진다." caption="가운데 Q, K, V 바로 위의 동그라미(⊙)는 두 경로의 token을 이어 붙이는 자리다. 하나의 Attention을 함께 거친 뒤, 아래에서는 각 경로의 Linear 층이 자기 token을 처리한다." source="Esser et al. (2024), Figure 2(b) · CC BY 4.0 · 오른쪽 패널 발췌" />
 
@@ -92,13 +92,14 @@ Qwen-Image는 double-stream block만 60개 쌓는다.
 FLUX.1은 double-stream block을 먼저 쌓고 그 뒤에 single-stream block 38개를 둔다.[^kontext]
 
 위치 정보는 position embedding을 더하지 않고 rotary position embedding(RoPE)으로 넣는다.
-Qwen-Image가 쓰는 MSRoPE는 이미지 token에 높이와 너비의 두 좌표를 주고, text token은 그 격자의 대각선 위에 놓인 것으로 본다.
+Qwen-Image가 쓰는 MSRoPE(multimodal scalable RoPE)는 이미지 token에 높이와 너비의 두 좌표를 주고, text token은 그 격자의 대각선 위에 놓인 것으로 본다.
 
-### 1-3. Flow matching
+### 1-3. 학습 목표
 
 학습 목표도 DiT와 다르다.
 DiT는 latent에 섞은 noise를 예측하고, Qwen-Image는 Stable Diffusion 3처럼 rectified flow의 직선 경로에서 velocity를 예측한다.[^rf]
-데이터의 latent를 $z$, noise를 $\epsilon$이라 하면 시간 $t$의 noisy latent $z_t$와 velocity $v_t$는 다음과 같다.
+Latent diffusion의 표기대로 데이터의 latent를 $z$, noise를 $\epsilon$이라 하자.
+직선 경로에서 시간 $t$의 noisy latent $z_t$와 velocity $v_t$는 다음과 같다.
 
 $$
 z_t=t\,z+(1-t)\,\epsilon,
@@ -113,10 +114,10 @@ $$
 L=\mathbb{E}_{z,c,\epsilon,t}\left[\left\|v_\theta(z_t,t,c)-(z-\epsilon)\right\|^2\right].
 $$
 
-학습할 때 $t$는 logit-normal 분포에서 뽑는다.
+학습할 때 $t$는 중간 시점이 더 자주 나오는 logit-normal 분포(정규분포에서 뽑은 값을 sigmoid에 넣은 것)에서 뽑는다.
 생성할 때는 $t=0$의 noise에서 출발해, 예측한 velocity를 따라 $t=1$까지 여러 step으로 나누어 간다.
 
-### 1-4. 이미지를 함께 넣는 경우
+### 1-4. 이미지 편집
 
 지금까지는 문장만 넣는 경우였다.
 이미지를 함께 넣으면 같은 모델이 그 이미지를 문장의 지시대로 편집한다.
@@ -160,17 +161,26 @@ $$
 <figcaption>Qwen-Image가 이미지를 편집할 때 원본이 들어가는 두 경로. 상자는 배열의 크기, 화살표는 연산이다. 파란 글자는 학습된 신경망을 쓰는 연산이다.</figcaption>
 </figure>
 
-- VAE 경로: 원본의 latent를 token $(1024\times3072)$으로 바꿔 noisy latent의 token 뒤에 이어 붙인다. 이미지 token은 $(2048\times3072)$가 된다.
-- Text encoder 경로: 원본 이미지를 편집 지시와 함께 Qwen2.5-VL에 넣는다. Text encoder가 원본을 본 상태에서 지시를 읽는다.
+- VAE 경로: 원본의 latent를 token $(1024\times3072)$으로 바꿔 noisy latent의 token 뒤에 이어 붙인다.
+  이미지 token은 $(2048\times3072)$가 된다.
+- Text encoder 경로: 원본 이미지를 편집 지시와 함께 Qwen2.5-VL에 넣는다.
+  Text encoder가 원본을 본 상태에서 지시를 읽는다.
+
+기술 보고서는 두 경로가 맡는 일이 다르다고 보고했다.
+Qwen2.5-VL의 text encoding은 지시를 따르는 데, VAE의 latent는 원본의 모습을 유지하는 데 도움이 된다.
+Noise를 섞는 것은 편집 결과의 latent뿐이고, 원본의 token은 모든 step에서 noise 없이 그대로 들어간다.
+Transformer는 2,048개 token을 모두 처리하지만, velocity로 쓰는 것은 noisy latent 자리에 해당하는 앞쪽 1,024개의 출력뿐이다.
 
 InstructPix2Pix는 원본의 latent를 채널 방향으로 이어 붙였다.
 Token 열의 길이 방향으로 붙이면 원본과 결과의 크기가 달라도 되고, 원본 token을 더 붙여 이미지를 여러 장 넣을 수 있다.
-FLUX.1 Kontext의 연구진은 두 방식을 비교했고, 초기 실험에서 채널 방향이 더 나빴다고 보고했다.
+FLUX.1 Kontext의 연구진은 두 방식을 비교했고, 초기 실험에서 채널 방향으로 붙인 쪽의 결과가 더 나빴다고 보고했다.
+
 어느 token이 원본이고 어느 token이 생성 중인 이미지인지는 RoPE의 좌표로 구분한다.
 높이와 너비에 더해, 몇 번째 이미지인지를 나타내는 좌표를 하나 더 둔다.
-기술 보고서는 Qwen2.5-VL의 text encoding이 지시를 따르는 데, VAE의 latent가 원본의 모습을 유지하는 데 도움이 된다고 보고했다.
 
 ## 2. 영상으로의 확장
+
+### 2-1. Spacetime patch와 영상 latent
 
 영상에는 가로·세로뿐 아니라 시간축이 있다.
 이미지 patch가 공간의 조각이라면, spacetime patch는 시간과 공간에 걸친 latent의 조각이다.
@@ -178,16 +188,26 @@ FLUX.1 Kontext의 연구진은 두 방식을 비교했고, 초기 실험에서 �
 시간 순서가 다른 여러 프레임을 함께 처리하므로 생성 모델은 프레임 사이의 움직임과 일관성도 다루어야 한다.
 영상 latent의 모양과 patch 크기에 따라 token 수와 계산량이 크게 달라진다.
 
-OpenAI는 Sora를 이미지와 영상 latent의 spacetime patch를 처리하는 diffusion transformer로 설명한다.[^sora]
+OpenAI는 Sora를 이미지와 영상 latent의 spacetime patch를 처리하는 DiT로 설명한다.[^sora]
 보고서는 patch와 예측 대상의 개요만 설명하고, block 구성이나 조건을 넣는 방식은 공개하지 않는다.
 구조를 공개한 모델로는 Wan이 있다.[^wan]
 Wan의 VAE는 영상을 시간 방향으로 4분의 1, 높이와 너비를 각각 8분의 1로 줄이고 채널을 16개로 둔다.
 Token 수를 줄이려고 공간뿐 아니라 시간 방향으로도 압축하는 것이다.
 예를 들어 프레임 81장의 $480\times832$ 영상 $(81\times480\times832\times3)$은 latent $(21\times60\times104\times16)$이 된다.
 첫 프레임은 따로 두고 나머지 80장을 4장씩 묶으므로 시간 방향의 길이는 $1+80/4=21$이다.
-그 latent 위에서 DiT가 flow matching으로 velocity를 예측한다.
-문장은 text encoder인 umT5로 읽고, 그 text encoding을 cross-attention으로 넣는다.
+Wan은 이 latent를 시간 방향으로는 묶지 않고 공간만 $2\times2$로 묶는 $1\times2\times2$ patch로 나눈다.
+Token은 $21\times30\times52=32{,}760$개로, 같은 patch 크기의 $512\times512$ 이미지(1,024개)의 약 32배다.
+Self-attention의 계산량은 token 수의 제곱에 비례하므로, 시간 압축이 없다면($81\times30\times52$) 계산량이 다시 약 15배가 된다(계산값).
 
+그 latent 위에서 DiT가 flow matching으로 velocity를 예측한다.
+영상 생성에는 시간이 둘 있다.
+영상의 시간축은 프레임의 순서이고, flow matching의 시간 $t$는 영상 전체에 남은 noise 수준이다.
+“카메라가 눈 내리는 숲을 지나간다”는 prompt라면 카메라가 움직이는 순서가 영상의 시간축이다.
+
+### 2-2. Text-to-video와 image-to-video
+
+문장은 여러 언어로 학습한 T5 encoder인 umT5로 읽고, 그 text encoding을 cross-attention으로 넣는다.
+Qwen-Image와 달리 text encoding은 cross-attention으로만 읽히므로 block을 지나도 바뀌지 않는다.
 Wan에서도 문장은 항상 들어가고 이미지는 선택이다.
 문장만 넣으면 text-to-video 생성이고, 이미지를 함께 넣으면 그 이미지를 첫 프레임으로 삼아 뒤를 이어 가는 image-to-video 생성이다.
 Qwen-Image와 달리 모델은 둘로 나뉘어 있고, image-to-video 모델은 text-to-video 모델에 이미지 입력을 더해 만든다.
@@ -202,22 +222,24 @@ Qwen-Image와 달리 모델은 둘로 나뉘어 있고, image-to-video 모델은
 
 조건 latent $(21\times60\times104\times16)$은 첫 프레임만 채운 영상을 VAE encoder에 넣어 얻는다.
 Mask $(21\times60\times104\times4)$는 어느 프레임이 주어졌고 어느 프레임을 생성해야 하는지를 1과 0으로 표시한다.
+Mask는 원래 영상과 같은 길이로 프레임마다 값이 하나다.
+VAE가 시간 방향으로 4프레임을 latent 한 칸으로 줄이므로, mask도 4프레임씩 묶어 채널 4개로 접어 latent와 시간 길이를 맞춘다.
 입력의 채널이 16개에서 36개로 늘어나므로 이를 받는 projection 층을 추가하고, 그 가중치는 0으로 초기화한다.
 이미지 전체의 내용은 CLIP의 image encoder로 뽑은 특징을 MLP에 통과시킨 뒤, text encoding과는 별도의 cross-attention으로 넣는다.
 Qwen-Image는 이미지의 token을 token 열의 길이 방향으로 이어 붙였고, Wan은 InstructPix2Pix처럼 latent를 채널 방향으로 이어 붙인다.
 같은 mask로 첫 프레임과 마지막 프레임을 주고 사이를 채우는 생성이나 영상을 이어 가는 생성도 함께 학습한다.
 
+### 2-3. 영상 품질의 평가
+
 영상의 품질은 FID(Fréchet inception distance)를 영상으로 넓힌 FVD(Fréchet video distance)로 잰다.
 FVD는 Inception-v3 대신 영상 분류 신경망의 특징을 써서, 프레임 하나하나의 품질과 함께 프레임 사이의 일관성도 반영한다.[^fvd]
-
-예를 들어 “카메라가 눈 내리는 숲을 지나간다”는 prompt에서 영상의 시간축은 카메라가 움직이는 순서를 뜻한다.
-Denoising의 시간 단계는 그 영상 전체에 남아 있는 noise 수준을 뜻한다.
+Wan 논문은 FVD 같은 기존 지표가 사람의 평가와 잘 맞지 않는다고 보고 자체 benchmark로 평가했다.
 
 [^survey]: Yang, L., Zhang, Z., Song, Y., et al. (2024). Diffusion Models: A Comprehensive Survey of Methods and Applications. *ACM Computing Surveys*, 56(4), 105:1–105:39. [논문](https://arxiv.org/abs/2209.00796).
 [^qwenimage]: Wu, C., Li, J., Zhou, J., et al. (2025). Qwen-Image Technical Report. *arXiv*. [논문](https://arxiv.org/abs/2508.02324).
 [^sd3]: Esser, P., Kulal, S., Blattmann, A., et al. (2024). Scaling Rectified Flow Transformers for High-Resolution Image Synthesis. *ICML*. [출판본](https://proceedings.mlr.press/v235/esser24a.html), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-[^kontext]: Black Forest Labs. (2025). FLUX.1 Kontext: Flow Matching for In-Context Image Generation and Editing in Latent Space. *arXiv*. [논문](https://arxiv.org/abs/2506.15742).
+[^kontext]: Black Forest Labs, Batifol, S., Blattmann, A., et al. (2025). FLUX.1 Kontext: Flow Matching for In-Context Image Generation and Editing in Latent Space. *arXiv*. [논문](https://arxiv.org/abs/2506.15742).
 [^rf]: Liu, X., Gong, C., & Liu, Q. (2023). Flow Straight and Fast: Learning to Generate and Transfer Data with Rectified Flow. *ICLR*. [논문](https://arxiv.org/abs/2209.03003).
 [^sora]: OpenAI. (2024). Video generation models as world simulators. *OpenAI*. [기술 보고](https://openai.com/index/video-generation-models-as-world-simulators/).
-[^wan]: Wan Team. (2025). Wan: Open and Advanced Large-Scale Video Generative Models. *arXiv*. [논문](https://arxiv.org/abs/2503.20314).
+[^wan]: Team Wan, Wang, A., Ai, B., et al. (2025). Wan: Open and Advanced Large-Scale Video Generative Models. *arXiv*. [논문](https://arxiv.org/abs/2503.20314).
 [^fvd]: Unterthiner, T., van Steenkiste, S., Kurach, K., et al. (2018). Towards Accurate Generative Models of Video: A New Metric & Challenges. *arXiv*. [논문](https://arxiv.org/abs/1812.01717).

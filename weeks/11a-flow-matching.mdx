@@ -49,7 +49,7 @@ $p_0$는 $\mathcal N(0,I)$이고 $p_1$은 데이터 분포이며, 그 사이의 
   src={mitProbabilityPaths.src}
   alt="두 행에 각각 시간 0부터 1까지의 분포 다섯 개가 있다. 위 행의 둥근 점구름은 점점 작아져 마지막 칸의 빨간 별 한 점으로 모인다. 아래 행의 같은 초기 점구름은 여러 덩어리로 나뉘어 마지막 칸의 체스판 무늬를 채운다."
   caption="각 칸은 한 시점의 2차원 표본 분포다. 위 행에서는 모든 표본이 같은 데이터 점에 도착한다. 그림의 빨간 별 z가 본문의 y다. 아래 행에서는 서로 다른 데이터 점들에 도착하므로 오른쪽 끝에서 데이터 분포 전체의 무늬가 나타난다."
-  source="Peter Holderrieth · Ezra Erives (2026), MIT 6.S184, Figure 5 · CC BY-NC-ND 4.0"
+  source="Holderrieth & Erives (2026), MIT 6.S184 강의 노트, Figure 5 · CC BY-NC-ND 4.0"
   wide
 />
 
@@ -57,7 +57,7 @@ $p_0$는 $\mathcal N(0,I)$이고 $p_1$은 데이터 분포이며, 그 사이의 
 
 생성 모델에 필요한 것은 개별 쌍이 아니라 이 확률 경로를 따라 분포를 옮기는 하나의 velocity field다.
 어떤 위치 $x$를 시점 $t$에 지나는 직선은 여럿이고, 직선마다 방향이 다르다.
-그 시각과 위치를 지났다는 조건에서 각 쌍이 나올 가능성에 따라 velocity를 가중 평균한다.
+Flow matching은 이 직선들의 velocity를, 그 시각에 그 위치를 지났다는 조건에서 각 쌍이 나올 확률로 가중 평균해 하나로 정한다.
 이 값이 주변 velocity(marginal velocity)다.
 
 $$
@@ -125,7 +125,6 @@ $x_t=(1-t)z+ty$에서 $z$의 평균은 0이고 표준편차는 1이다.
 따라서 $y$를 고정하면 $x_t$의 평균은 $ty$, 표준편차는 $1-t$다.
 $t=0.5$일 때 두 Gaussian 성분의 중심은 $-1$과 $1$이고 표준편차는 각각 $0.5$다.
 $t$가 1에 가까워지면 중심은 $-2$와 $2$에 다가가고 각 성분의 폭은 0으로 줄어든다.
-따라서 중간에는 만나지 않는 여러 생성 궤적이 끝점에서는 같은 $-2$ 또는 $2$로 수렴할 수 있다.
 
 쌍 $z=-1$, $y=2$를 뽑고 $t=0.5$를 고르면 $x_t=0.5\times(-1)+0.5\times2=0.5$이고, 학습 목표는 $y-z=3$이다.
 모델이 이 점에서 2를 예측했다면 이 표본의 손실은 $(2-3)^2=1$이다.
@@ -143,7 +142,7 @@ $z=3$, $y=-2$이면 $x_t=1.5-1=0.5$이고, 목표는 $y-z=-5$다.
 </Callout>
 
 <figure class="lecture-figure">
-<svg viewBox="0 0 480 330" role="img" aria-label="가로축은 시간 t(0은 noise, 1은 데이터), 세로축은 1차원 위치 x다. 회색 직선들은 noise 표본과 데이터 점 2 또는 −2를 잇는 조건부 경로다. 파란 직선은 noise −1에서 데이터 2로 가는 쌍이고 기울기는 3이다. 주황 직선은 noise 3에서 데이터 −2로 가는 쌍이고 기울기는 −5다. 두 직선은 t=0.5, x=0.5에서 만난다. 검은 곡선은 주변 velocity를 따르는 생성 궤적으로, noise 0.2 근처에서 출발해 t=0.5 무렵까지 거의 수평으로 가다가 휘어 올라 데이터 2에 도착하며, 만나는 점에서의 기울기는 약 2.86이다." xmlns="http://www.w3.org/2000/svg" font-family="ui-sans-serif, system-ui, sans-serif">
+<svg viewBox="0 0 480 330" role="img" aria-label="가로축은 시간 t(0은 noise, 1은 데이터), 세로축은 1차원 위치 x다. 회색 직선들은 noise 표본과 데이터 점 2 또는 −2를 잇는 조건부 경로다. 파란 직선은 noise −1에서 데이터 2로 가는 쌍이고 기울기는 3이다. 주황 직선은 noise 3에서 데이터 −2로 가는 쌍이고 기울기는 −5다. 두 직선은 t=0.5, x=0.5에서 만난다. 검은 곡선은 주변 velocity를 따르는 생성 궤적으로, noise 0.2 근처에서 출발해 t=0.3 무렵까지 거의 수평으로 가다가 휘어 올라 데이터 2에 도착하며, 만나는 점에서의 기울기는 약 2.86이다." xmlns="http://www.w3.org/2000/svg" font-family="ui-sans-serif, system-ui, sans-serif">
 <path d="M60 64 V280 H440" stroke="#94a3b8" fill="none"/>
 <path d="M56 260.0 H60" stroke="#94a3b8"/><text x="52" y="264.0" font-size="13" text-anchor="end" fill="#64748b">−3</text>
 <path d="M56 230.0 H60" stroke="#94a3b8"/><text x="52" y="234.0" font-size="13" text-anchor="end" fill="#64748b">−2</text>
@@ -184,7 +183,7 @@ $z=3$, $y=-2$이면 $x_t=1.5-1=0.5$이고, 목표는 $y-z=-5$다.
 import torch
 
 
-def flow_matching_loss(model, y):            # y: (배치, 채널, 높이, 너비) 형태의 이미지
+def flow_matching_loss(model, y):            # y: (batch, 채널, 높이, 너비) 형태의 이미지
     z = torch.randn_like(y)                  # noise
     t = torch.rand(y.shape[0], device=y.device, dtype=y.dtype)
     time = t[:, None, None, None]            # 이미지의 채널·높이·너비에 같은 시간 적용
@@ -207,7 +206,7 @@ $$
 
 신경망을 호출한 횟수를 NFE(number of function evaluations)라 한다.
 Euler 방법은 step마다 신경망을 한 번 호출하므로, $N$ step으로 풀면 NFE도 $N$이다.
-Midpoint나 Heun 같은 고차 solver도 그대로 쓸 수 있다.
+한 step 안에서 velocity를 두 번 계산하는 Midpoint나 Heun 같은 고차 solver도 그대로 쓸 수 있다.
 
 ```python
 @torch.no_grad()
@@ -241,7 +240,7 @@ $t=0$에서 출발하면 noise는 모든 데이터와 같은 비율로 짝지어
 ### 2-1. 같은 주변 분포를 만드는 PF-ODE
 
 Flow matching의 ODE는 각 위치와 시간에 velocity를 하나만 준다.
-연속 시간의 diffusion은 확률미분방정식(stochastic differential equation, SDE)으로 쓰며, 표본이 움직일 때마다 무작위성이 들어간다.
+연속 시간의 diffusion은 확률 미분방정식(stochastic differential equation, SDE)으로 쓰며, 표본이 움직일 때마다 무작위성이 들어간다.
 그런데 diffusion에도 무작위 항 없이 같은 분포를 만드는 ODE가 있다.
 Flow matching과 diffusion의 관계는 이 ODE를 놓고 비교한다.
 
@@ -261,10 +260,10 @@ $$
 PF-ODE에서는 score 항의 계수가 $g^2$에서 $\frac12g^2$로 줄고, 무작위 항 $g\,d\bar w$가 없다.
 두 식에 같은 score $\nabla_x\log p_t(x)$가 들어가므로, 이미 학습한 diffusion model의 예측을 어느 쪽에도 쓸 수 있다.
 
-두 식으로 만든 표본 하나하나의 경로는 서로 다르다.
-Reverse SDE는 step마다 새 noise를 더하므로 같은 초기 noise에서도 풀 때마다 다른 이미지가 나오고, PF-ODE는 초기 noise가 정해지면 경로와 도착점이 하나로 정해진다.
+두 식으로 만든 표본 하나하나의 궤적은 서로 다르다.
+Reverse SDE는 step마다 새 noise를 더하므로 같은 초기 noise에서도 풀 때마다 다른 이미지가 나오고, PF-ODE는 초기 noise가 정해지면 궤적과 도착점이 하나로 정해진다.
 그런데도 시점마다 표본 전체가 이루는 분포 $p_t$는 두 과정에서 같다.
-경로가 다른데 분포가 같다는 것이 어떤 뜻인지 1차원 예로 확인해 보자.
+궤적이 다른데 분포가 같다는 것이 어떤 뜻인지 1차원 예로 확인해 보자.
 
 <Callout type="example">
 1차원에서 drift가 없고($f=0$), $g(t)^2=3$이며, 데이터 분포가 $\mathcal N(0,1)$이라 하자.
@@ -274,7 +273,7 @@ PF-ODE는 $dx/dt=3x/[2(1+3t)]$이고, 그 해는 $x_t=x_0\sqrt{1+3t}$다.
 
 데이터 점 $x_0=0.5$를 따라가 보자.
 SDE에서는 $x_1=0.5+\sqrt3\,\epsilon$이어서 도착점의 표준편차는 약 1.73이다.
-그림의 파란 경로 한 줄을 그리려면 시간 간격마다 독립적인 Brownian motion의 증분을 더한다.
+SDE 궤적 하나를 그리려면 시간 간격마다 독립적인 Brownian motion의 증분을 더한다.
 PF-ODE에서는 항상 $x_1=1.0$에 도착한다.
 그래도 전체 분포는 같다.
 SDE는 $\mathcal N(0,1)$에 독립인 $\mathcal N(0,3)$을 더해 $\mathcal N(0,4)$를 만들고, PF-ODE는 $\mathcal N(0,1)$을 두 배로 늘려 같은 $\mathcal N(0,4)$를 만든다.
@@ -285,7 +284,7 @@ SDE는 $\mathcal N(0,1)$에 독립인 $\mathcal N(0,3)$을 더해 $\mathcal N(0,
 
 <figure class="lecture-figure lecture-figure--wide">
 <svg viewBox="0 0 600 284" role="img" aria-label="왼쪽 패널은 가로축이 시간 t, 세로축이 위치 x다. 위치 0.5에서 출발한 파란 SDE 표본 경로 세 개는 서로 흩어지고, 주황 PF-ODE 곡선은 완만하게 올라가 t=1에서 위치 1에 도착한다. 오른쪽 패널은 가로축이 위치 x, 세로축이 density다. t=0의 종 모양 곡선은 좁고 높으며, t=1의 곡선은 넓고 낮다." xmlns="http://www.w3.org/2000/svg" font-family="ui-sans-serif, system-ui, sans-serif">
-<text x="165" y="22" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">같은 한 점에서 출발한 경로</text>
+<text x="165" y="22" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">같은 한 점에서 출발한 궤적</text>
 <text x="465" y="22" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">출발점 전체를 옮긴 분포</text>
 <path d="M50 50 V210 H280" stroke="#94a3b8" fill="none"/>
 <path d="M46 210.0 H50" stroke="#94a3b8"/><text x="42" y="214.0" font-size="13" text-anchor="end" fill="#64748b">−4</text>
@@ -318,10 +317,10 @@ SDE는 $\mathcal N(0,1)$에 독립인 $\mathcal N(0,3)$을 더해 $\mathcal N(0,
 <polyline points="350.0,209.2 351.9,209.0 353.8,208.9 355.8,208.7 357.7,208.5 359.6,208.3 361.5,208.0 363.4,207.7 365.3,207.4 367.2,207.1 369.2,206.7 371.1,206.2 373.0,205.7 374.9,205.2 376.8,204.6 378.8,204.0 380.7,203.2 382.6,202.5 384.5,201.6 386.4,200.7 388.3,199.7 390.2,198.6 392.2,197.5 394.1,196.3 396.0,195.0 397.9,193.6 399.8,192.1 401.8,190.5 403.7,188.9 405.6,187.1 407.5,185.3 409.4,183.4 411.3,181.5 413.2,179.5 415.2,177.4 417.1,175.2 419.0,173.0 420.9,170.8 422.8,168.5 424.8,166.2 426.7,163.9 428.6,161.6 430.5,159.3 432.4,157.1 434.3,154.8 436.2,152.6 438.2,150.5 440.1,148.5 442.0,146.5 443.9,144.7 445.8,142.9 447.8,141.3 449.7,139.9 451.6,138.5 453.5,137.4 455.4,136.3 457.3,135.5 459.2,134.9 461.2,134.4 463.1,134.1 465.0,134.0 466.9,134.1 468.8,134.4 470.8,134.9 472.7,135.5 474.6,136.3 476.5,137.4 478.4,138.5 480.3,139.9 482.2,141.3 484.2,142.9 486.1,144.7 488.0,146.5 489.9,148.5 491.8,150.5 493.8,152.6 495.7,154.8 497.6,157.1 499.5,159.3 501.4,161.6 503.3,163.9 505.2,166.2 507.2,168.5 509.1,170.8 511.0,173.0 512.9,175.2 514.8,177.4 516.8,179.5 518.7,181.5 520.6,183.4 522.5,185.3 524.4,187.1 526.3,188.9 528.2,190.5 530.2,192.1 532.1,193.6 534.0,195.0 535.9,196.3 537.8,197.5 539.8,198.6 541.7,199.7 543.6,200.7 545.5,201.6 547.4,202.5 549.3,203.2 551.2,204.0 553.2,204.6 555.1,205.2 557.0,205.7 558.9,206.2 560.8,206.7 562.8,207.1 564.7,207.4 566.6,207.7 568.5,208.0 570.4,208.3 572.3,208.5 574.2,208.7 576.2,208.9 578.1,209.0 580.0,209.2" fill="none" stroke="#0f172a" stroke-width="2.5"/>
 <text x="484" y="66" font-size="13" fill="#64748b">t=0</text>
 <text x="488" y="118" font-size="13" fill="#0f172a">t=1 (두 과정 공통)</text>
-<path d="M50 272 H74" stroke="#2a78d6" stroke-width="1.2"/><text x="80" y="276" font-size="13" fill="#0f172a">SDE 경로 3개</text>
-<path d="M180 272 H204" stroke="#eb6834" stroke-width="2.5"/><text x="210" y="276" font-size="13" fill="#0f172a">PF-ODE 경로</text>
+<path d="M50 272 H74" stroke="#2a78d6" stroke-width="1.2"/><text x="80" y="276" font-size="13" fill="#0f172a">SDE 궤적 3개</text>
+<path d="M180 272 H204" stroke="#eb6834" stroke-width="2.5"/><text x="210" y="276" font-size="13" fill="#0f172a">PF-ODE 궤적</text>
 </svg>
-<figcaption>가로축의 시간은 diffusion 표기여서 t=0이 데이터, t=1이 noise 쪽이다. 왼쪽은 출발점을 0.5로 고정한 경우다. 파란 선은 SDE를 세 번 풀어 얻은 경로이고 주황 선은 PF-ODE의 해다. 오른쪽은 출발점을 표준정규분포에서 뽑은 경우다. t=1의 density는 두 과정 모두 평균 0, 표준편차 2인 정규분포여서 한 곡선으로 겹친다. 본문의 1차원 예제로 계산해 그렸다.</figcaption>
+<figcaption>가로축의 시간은 diffusion 표기여서 t=0이 데이터, t=1이 noise 쪽이다. 왼쪽은 출발점을 0.5로 고정한 경우다. 파란 선은 SDE를 세 번 풀어 얻은 궤적이고 주황 선은 PF-ODE의 해다. 오른쪽은 출발점을 표준정규분포에서 뽑은 경우다. t=1의 density는 두 과정 모두 평균 0, 표준편차 2인 정규분포여서 한 곡선으로 겹친다. 본문의 1차원 예제로 계산해 그렸다.</figcaption>
 </figure>
 
 <Details summary="PF-ODE가 같은 주변 분포를 내는 이유">
@@ -367,7 +366,7 @@ $$
 x_r=\sqrt{\bar\alpha_r}\,\hat x_0+\sqrt{1-\bar\alpha_r}\,\hat\epsilon.
 $$
 
-갱신할 때 변하는 양을 보려면 신호와 noise의 상대적인 크기에 주목하면 된다.
+이 갱신을 ODE의 한 step으로 읽으려고 변수를 바꾼다.
 상태를 신호 계수로 나눈 $\bar x=x/\sqrt{\bar\alpha}$와, noise 대 신호의 비율 $\sigma=\sqrt{(1-\bar\alpha)/\bar\alpha}$를 쓰자.
 두 번째 식의 양변을 $\sqrt{\bar\alpha_r}$로 나누고 첫 번째 식을 대입하면 다음을 얻는다.
 
@@ -378,6 +377,7 @@ $$
 이것은 ODE $d\bar x/d\sigma=\epsilon_\theta(x,t)$를 $\sigma$에 대한 step $\sigma_r-\sigma_t$로 한 번 푼 Euler 방법이다.
 그리고 이 ODE는 VP SDE의 PF-ODE를 변수 $(\bar x,\sigma)$로 다시 쓴 것과 같다.
 즉 결정론적 DDIM은 변수를 바꾼 PF-ODE에 Euler 방법을 적용한 것이다.
+
 DDIM 원논문은 같은 ODE를, 신호를 줄이지 않고 noise만 키우는 variance-exploding(VE) SDE의 PF-ODE로 표현했다.[^ddim]
 $\bar x$는 신호 계수로 나눈 상태여서, 이 좌표에서는 VP SDE와 VE SDE의 PF-ODE가 같은 식이 된다.
 같은 ODE라도 $\sigma$ 대신 원래 시간 $t$를 기준으로 Euler step을 밟으면 다른 갱신식이 나온다.
@@ -412,7 +412,7 @@ Euler 한 step은 $\bar x_r\approx2.375+(0.484-0.75)\times0.5\approx2.242$이고
 
 DDIM은 구간의 시작점에서 예측한 noise를 다음 시점까지 그대로 쓴다.
 기울기가 크게 바뀌면 구간을 더 정확히 적분하는 방법이 필요하다.
-DPM-Solver는 diffusion ODE에서 상태에 대한 선형 항은 정확히 풀고, 남은 신경망 항의 적분을 근사한다.[^solver]
+DPM-Solver는 PF-ODE 우변의 $-\frac12\beta(t)x$처럼 $x$에 비례하는 항은 식으로 정확히 풀고, 신경망이 들어간 항의 적분만 근사한다.[^solver]
 고차 방법은 한 step 안에서도 신경망을 여러 번 호출할 수 있으므로, 속도를 비교할 때는 step 수와 NFE를 구분한다.
 
 <Details summary="DPM-Solver가 DDIM보다 높은 차수의 근사를 얻는 방법">
@@ -422,7 +422,7 @@ DPM-Solver는 diffusion ODE에서 상태에 대한 선형 항은 정확히 풀�
 원논문의 $k$차 방법은 중간 시점에서도 신경망을 호출해, 한 step에 $k$번 호출한다.
 </Details>
 
-## 3. 같은 확률 경로에서의 예측과 손실
+## 3. Flow matching과 diffusion의 대응
 
 ### 3-1. Gaussian 경로와 PF-ODE
 
@@ -462,9 +462,8 @@ Diffusion의 PF-ODE는 데이터에 Gaussian noise를 더하는 forward 과정�
 ### 3-2. 예측 대상의 변환
 
 같은 $x_t$와 $t$에서 신경망이 무엇을 출력할지는 고를 수 있다.
-신호와 noise가 모두 있는 중간 시점에서 계수 행렬이 가역이면 velocity $\hat v$로 데이터 예측 $\hat y$와 noise 예측 $\hat z$를 구할 수 있다.
-반대로 $a_t,b_t$가 모두 0이 아니면 $\hat y$나 $\hat z$ 하나만 알아도 나머지를 구할 수 있다.
-$x_t=a_t\hat y+b_t\hat z$와 $\hat v=\dot a_t\hat y+\dot b_t\hat z$라는 두 선형 관계가 있기 때문이다.
+데이터 예측 $\hat y$, noise 예측 $\hat z$, velocity 예측 $\hat v$는 두 선형 관계 $x_t=a_t\hat y+b_t\hat z$, $\hat v=\dot a_t\hat y+\dot b_t\hat z$로 묶여 있다.
+$x_t$는 입력으로 주어지므로, 신호와 noise가 모두 있는 중간 시점에서는 셋 가운데 하나를 알면 나머지 둘이 정해진다.
 직선 경로에서는 다음과 같다.
 
 $$
@@ -497,7 +496,10 @@ Diffusion의 v-prediction은 VP 경로를 각도 $\phi$로 매개화해 $x=\cos\
 경로 계수를 바꾸면 생성 결과도 달라질까?
 Noise와 데이터를 독립으로 짝짓고 출발 분포가 Gaussian이라고 하자.
 비교할 두 Gaussian 경로는 모두 중간 시점에서 신호·noise 계수가 양수이고, 신호 대 noise 비가 0에서 무한대까지 단조 증가한다고 하자.
-이때 한 경로는 다른 경로의 시간을 다시 매개화하고 상태의 배율을 바꾼 것이다.
+$x_t=a_ty+b_tz$를 신호 계수로 나누면 $x_t/a_t=y+(b_t/a_t)z$다.
+배율을 뺀 상태의 분포는 noise 대 신호 비 $\sigma_t=b_t/a_t$ 하나로 정해진다.
+그래서 두 경로에서 $\sigma$가 같은 시점끼리 짝지으면, 한 경로의 상태에 상수를 곱한 것이 다른 경로의 상태다.[^dfm]
+한 경로는 다른 경로의 시간을 다시 매개화하고 상태의 배율을 바꾼 것이다.
 따라서 velocity field를 정확히 알고 ODE의 해가 유일하면, 같은 초기 noise에서 출발한 표본은 두 경로 모두에서 $t=1$에 같은 위치에 도착한다.
 실제 차이는 경로 자체보다 학습과 이산화에서 생긴다.
 
@@ -523,7 +525,7 @@ SD3는 직선 경로에서 이 분포만 바꾸어도 결과가 달라진다는 
 
 SD3 저자들은 학습 설정 61가지를 비교했다.
 Noise 예측과 v-prediction에 여러 noise schedule을 조합한 것, 직선 경로에 시간을 뽑는 여러 분포를 조합한 것 등을 같은 신경망 구조와 데이터(ImageNet, CC12M)로 학습했다.
-그리고 여러 sampler 설정에서 FID(Fréchet inception distance, 낮을수록 좋음)와 CLIP score로 순위를 매겨 평균했다.
+그리고 여러 sampler 설정에서 FID(낮을수록 좋음, 이 논문은 Inception 대신 CLIP 특징으로 계산했다)와 CLIP score로 순위를 매겨 평균했다.
 CLIP score는 생성 이미지와 prompt를 CLIP으로 embedding해 cosine 유사도로 비교한 값으로, 높을수록 prompt를 잘 따른다.
 
 학습 시간 $t$를 균일하게 뽑은 직선 경로의 평균 순위는 5.67로, 기존 latent diffusion의 noise 예측 정식화(2.88)보다 뒤처졌다.
@@ -553,7 +555,7 @@ $t$를 균일하게 뽑으면 같은 구간에 들어갈 확률은 46%다.
 
 셋째는 이산화 오차다.
 끝점이 같아도 궤적이 시간에 따라 휘는 모양은 경로마다 달라서, 같은 step 수의 Euler 방법이 내는 오차가 다르다.
-직선 경로에서 flow matching의 Euler 한 step을 계산해 보면, 결정론적 DDIM 한 step과 같은 식이 된다.[^dfm]
+직선 경로에서 flow matching의 Euler 한 step을 계산해 보면, 결정론적 DDIM 한 step과 같은 식이 된다.
 
 <Details summary="직선 경로의 Euler 갱신이 DDIM 갱신과 같다는 계산">
 
@@ -570,8 +572,11 @@ $$
 $\hat z=x_t-t\,\hat v$를 넣으면 $x_s=x_t+h\,\hat v$로, Euler 갱신과 같다.
 </Details>
 
-DDIM은 앞에서 본 $(\bar x,\sigma)$ 좌표에서 움직이므로 경로의 배율을 바꿔도 갱신이 같고, 어느 시점들에 step을 두느냐가 오차를 정한다.
-이 조건에서 diffusion의 결정론적 sampler와 flow matching은 같은 끝점 대응을 표현할 수 있다.
+정리하면 이렇다.
+$(x,t)$ 좌표에서 밟는 Euler step은 경로의 계수에 따라 다른 갱신이 된다.
+DDIM은 $(\bar x,\sigma)$ 좌표에서 움직이므로 계수를 바꿔도 같은 갱신이고, 어느 $\sigma$들에 step을 두느냐만 오차를 정한다.
+직선 경로는 두 갱신이 일치하는 경우다.
+따라서 velocity를 정확히 알고 step을 한없이 잘게 나누면 diffusion의 결정론적 sampler와 flow matching은 같은 noise를 같은 데이터로 보낸다.
 유한한 모델을 학습하고 정해진 횟수만 호출할 때는 예측 대상, 손실 가중치, 시간을 뽑는 분포, solver가 방문하는 시점이 결과를 바꾼다.
 
 [^si]: Albergo, M. S., Boffi, N. M., & Vanden-Eijnden, E. (2025). Stochastic Interpolants: A Unifying Framework for Flows and Diffusions. *Journal of Machine Learning Research*, 26, 1–80. [논문](https://arxiv.org/abs/2303.08797).
