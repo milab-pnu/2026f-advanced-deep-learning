@@ -172,7 +172,7 @@ Latent code는 신경망 가중치와 함께 학습한다.
 게임 엔진에 삼각형 표면을 넘기려면 implicit 표현에서 mesh를 추출해야 한다.
 표준 방법은 marching cubes다.[^marching-cubes]
 
-1. 공간을 격자로 나누고, 격자의 모든 꼭짓점에서 함수 값(SDF, occupancy, 밀도)을 계산한다.
+1. 공간을 격자로 나누고, 격자의 모든 꼭짓점에서 함수 값(SDF, occupancy, density)을 계산한다.
 2. 작은 정육면체(cube) 하나를 본다.
    꼭짓점 8개가 각각 안쪽인지 바깥쪽인지에 따라 $2^8=256$가지 경우가 생긴다.
    미리 만든 표가 경우마다 어느 변을 표면이 지나는지와 그 변들을 잇는 삼각형을 알려 준다.
@@ -245,11 +245,11 @@ SDF와 occupancy는 물체의 형상을 나타낸다.
 사진으로 3D를 학습하려면 형상과 함께 색도 나타내야 하고, 색은 보는 방향에 따라 달라질 수 있다.
 반짝이는 표면은 보는 각도마다 하이라이트가 다른 자리에 생긴다.
 
-Radiance field는 공간의 점 $\mathbf x$와 보는 방향 $\mathbf d$를 받아 밀도(density) $\sigma$와 색 $\mathbf c$를 내는 함수다.[^nerf]
-NeRF는 밀도를 위치만의 함수 $\sigma(\mathbf x)$로, 색을 위치와 방향의 함수 $\mathbf c(\mathbf x,\mathbf d)$로 제한한다.
-그래서 형상(밀도)은 어느 방향에서 보든 같고, 겉모습(색)만 방향에 따라 바뀐다.
-밀도는 그 점에서 빛이 단위 길이당 얼마나 막히는지를 나타낸다.
-SDF처럼 뚜렷한 0 등위면이 있는 것이 아니라, 형상이 밀도의 분포로 퍼져 있다.
+Radiance field는 공간의 점 $\mathbf x$와 보는 방향 $\mathbf d$를 받아 density $\sigma$와 색 $\mathbf c$를 내는 함수다.[^nerf]
+NeRF는 density를 위치만의 함수 $\sigma(\mathbf x)$로, 색을 위치와 방향의 함수 $\mathbf c(\mathbf x,\mathbf d)$로 제한한다.
+그래서 형상(density)은 어느 방향에서 보든 같고, 겉모습(색)만 방향에 따라 바뀐다.
+Density는 그 점에서 빛이 단위 길이당 얼마나 막히는지를 나타낸다.
+SDF처럼 뚜렷한 0 등위면이 있는 것이 아니라, 형상이 density의 분포로 퍼져 있다.
 
 Radiance field도 여러 방식으로 저장한다.
 NeRF는 장면을 MLP의 가중치에 저장하고, Instant-NGP는 hash grid와 작은 MLP에 나누어 저장한다.
@@ -422,7 +422,7 @@ $t=8.0$인 점 $(0.96,0.72,3.2)$도 카메라 좌표가 $(0.96,0.72,8.0)$이라 
   Mesh와 3D Gaussian을 이렇게 그린다.
 - **Ray casting**은 화면에서 장면으로 간다.
   픽셀마다 광선을 만들고 그 위의 점들에서 표현을 질의한다.
-  SDF라면 값이 처음 0이 되는 점을 찾고, radiance field라면 광선 위의 밀도와 색을 합성한다.
+  SDF라면 값이 처음 0이 되는 점을 찾고, radiance field라면 광선 위의 density와 색을 합성한다.
 
 사진 $I_1,\dots,I_M$과 각 사진의 카메라 파라미터가 있다고 하자.
 렌더링 결과가 사진과 같아지도록 다음 손실을 gradient descent로 줄이면 3D 표현을 학습할 수 있다.
@@ -433,7 +433,7 @@ $$
 
 그러려면 $\mathcal R$을 $\theta$로 미분할 수 있어야 한다.
 NeRF는 radiance field의 렌더링이 자연스럽게 미분 가능하므로, 카메라를 아는 사진 묶음만으로 표현을 최적화할 수 있다고 밝혔다.
-한 표현이 모든 시점의 사진을 동시에 설명해야 하므로, 서로 다른 시점의 픽셀 색을 함께 설명하는 위치에 밀도를 배치하도록 학습 신호를 받는다.
+한 표현이 모든 시점의 사진을 동시에 설명해야 하므로, 서로 다른 시점의 픽셀 색을 함께 설명하는 위치에 density를 배치하도록 학습 신호를 받는다.
 관측하지 않은 표면의 형상까지 유일하게 결정되지는 않는다.
 
 3D 정답 없이 사진으로만 3D를 학습할 수 있다는 점이 핵심이다.
@@ -443,7 +443,7 @@ Mesh의 일반적인 rasterization에는 픽셀이 삼각형에 덮이는지를 
 꼭짓점을 조금 움직여도 삼각형 경계가 픽셀 중심을 넘기 전까지 픽셀 색이 그대로이고, 넘는 순간 갑자기 바뀌기 때문이다.
 이 문제를 완화한 미분 가능한 rasterizer도 있다.
 하지만 사진과의 차이로 mesh를 최적화하면 지역 최솟값에 빠지기 쉽고, topology가 정해진 초기 mesh가 있어야 한다.
-밀도를 가진 radiance field나 반투명한 Gaussian을 쓰면 여러 점이 픽셀 색에 연속적으로 기여하므로, 그 기여량을 사진과 비교해 조정할 수 있다.
+Density를 가진 radiance field나 반투명한 Gaussian을 쓰면 여러 점이 픽셀 색에 연속적으로 기여하므로, 그 기여량을 사진과 비교해 조정할 수 있다.
 
 <Callout type="example">
 픽셀 하나를 보자.
@@ -469,7 +469,7 @@ Gradient descent는 $\alpha$를 키우는 방향으로 움직여 픽셀을 사�
 | Point cloud | 점 좌표(색, 법선) | 점 수에 비례 | 연결이 없어 표면이 없다 | 점을 찍음(구멍이 생김) | 거리 측정이나 깊이 영상에서 얻은 3D 점 |
 | Voxel | 격자 칸의 값(occupancy, 색, feature) | Dense는 $N^3$, sparse는 표면 근처 칸 수 | 칸 크기에 묶인 계단 모양 표면 | Ray casting 또는 mesh로 변환 | 3D convolution으로 다루는 격자 입출력(sparse voxel 포함) |
 | SDF·occupancy | MLP 가중치, 또는 feature 격자와 작은 MLP | MLP는 격자와 무관, hybrid는 격자 메모리 추가 | 등위면, topology가 자유롭다 | Ray casting 또는 marching cubes 후 rasterization | 형상 복원, mesh를 만드는 중간 표현 |
-| Radiance field | 점마다 밀도와 방향별 색을 내는 MLP, feature 격자(triplane, hash grid) | MLP는 작고 느림, feature 격자는 크고 빠름 | 뚜렷한 표면 없이 밀도로 퍼짐 | 광선 위의 밀도와 색 합성 | 사진에서 장면 복원과 새 시점 렌더링 |
+| Radiance field | 점마다 density와 방향별 색을 내는 MLP, feature 격자(triplane, hash grid) | MLP는 작고 느림, feature 격자는 크고 빠름 | 뚜렷한 표면 없이 density로 퍼짐 | 광선 위의 density와 색 합성 | 사진에서 장면 복원과 새 시점 렌더링 |
 | 3D Gaussian | Gaussian마다 위치, 공분산, 불투명도, 방향별 색 | Gaussian 수에 비례(장면당 수백만 개) | 뚜렷한 표면 없이 반투명 도형이 겹침 | Rasterization(투영과 깊이 정렬) | 사진에서 장면 복원과 실시간 렌더링 |
 
 한 표현이 모든 칸에서 앞서지는 않는다.
