@@ -35,37 +35,31 @@ DiT는 Improved DDPM을 따라 분산도 신경망이 내게 했다.[^improved]
 Improved DDPM은 분산을 학습하면 생성할 때 신경망을 호출하는 횟수를 10분의 1 수준으로 줄여도 품질이 거의 떨어지지 않는다고 보고했다.
 Noise 예측은 제곱 오차로, 분산은 원본을 알 때의 역방향 분포와 모델의 분포 사이의 KL divergence로 학습한다.
 
-가장 큰 차이는 denoiser의 구조다.
-U-Net의 자리에 ViT와 같은 구조의 Transformer가 들어간다.<Sidenote>크기와 차례는 [DiT 원논문](https://arxiv.org/abs/2212.09748)과 [공식 구현](https://github.com/facebookresearch/DiT/blob/main/models.py)에서 읽은 것이다.</Sidenote>
+Denoiser는 U-Net에서 ViT 구조의 Transformer로 바뀐다.<Sidenote>크기와 차례는 [DiT 원논문](https://arxiv.org/abs/2212.09748)과 [공식 구현](https://github.com/facebookresearch/DiT/blob/main/models.py)에서 읽은 것이다.</Sidenote>
 
-| | Stable Diffusion의 U-Net | DiT의 Transformer |
+| | U-Net | Transformer로 |
 |---|---|---|
-| 입력을 받는 방법 | $64\times64\times4$ latent를 그대로 받음 | $2\times2$ patch로 잘라 token 1,024개로 받음 |
-| 안에서 흐르는 특징의 크기 | $64\times64\times320$에서 $8\times8\times1280$까지 줄였다가 다시 늘림 | 처음부터 끝까지 $1024\times1152$ |
-| Block의 연산 | Convolution이 기본이고, 일부 block에만 attention | 모든 block이 self-attention과 MLP |
-| 멀리 떨어진 두 위치 | 해상도를 낮추거나 층을 여러 번 거친 뒤에 만남 | 첫 block부터 모든 token이 서로를 읽음 |
-| Skip connection | Encoder에서 decoder로 이어 붙임 | 없음 |
-| 출력 | Convolution으로 $64\times64\times4$ | Linear와 unpatchify로 $64\times64\times8$ |
+| 입력 | Latent $(64\times64\times4)$ | Latent를 $2\times2$ patch로 나눈 token $(1024)$ |
+| 특징의 크기 | $64\times64\times320$ ~ $8\times8\times1280$ | 모든 block에서 $1024\times1152$ |
+| Block | Residual block과 Transformer block | Transformer block |
+| 주된 연산 | Convolution | Self-attention과 MLP |
+| 출력층 | $3\times3$ convolution | Linear 층과 unpatchify |
+| 출력 | Noise 예측 $(64\times64\times4)$ | Noise 예측과 분산 $(64\times64\times8)$ |
 
-가장 큰 구성인 DiT-XL/2에서 $z_t$가 지나는 차례는 다음과 같다.
-XL은 block 28개에 hidden dimension 1152인 구성이고, 뒤의 2는 patch 크기다.
+DiT-XL/2가 $z_t$를 처리하는 순서는 다음과 같다.
+XL은 block이 28개이고 hidden dimension이 1152인 구성이며, 2는 patch 크기다.
 
-1. $z_t$ ($64\times64\times4$)를 $2\times2$ patch로 자른다. Patch는 $32\times32=1024$개이고, 하나에 값이 $2\times2\times4=16$개다.
-2. Linear 층이 patch마다 길이 1152의 token을 만들고, 여기에 고정된 2차원 sinusoidal position embedding을 더한다. 배열은 $1024\times1152$다.
-3. DiT block 28개를 차례로 지난다. 크기는 $1024\times1152$로 유지된다.
-4. Linear 층이 token마다 값 $2\times2\times8=32$개를 낸다. 배열은 $1024\times32$다.
-5. Token을 원래 격자의 자리에 다시 놓아 $64\times64\times8$로 조립한다. 이를 unpatchify라 한다.
+1. Patchify: $z_t$ $(64\times64\times4)$를 $2\times2$ patch 1,024개로 나눈다. Patch 하나의 원소는 $2\times2\times4=16$개다.
+2. Patch embedding: Linear 층이 각 patch를 1152차원 token으로 바꾸고, 고정된 2차원 sinusoidal position embedding을 더한다. 결과는 $(1024\times1152)$다.
+3. DiT block: Block 28개를 차례로 통과한다. Token의 수와 차원은 바뀌지 않아 $(1024\times1152)$ 그대로다.
+4. 출력층: Linear 층이 각 token을 patch 하나에 해당하는 $2\times2\times8=32$개의 값으로 바꾼다. 결과는 $(1024\times32)$다.
+5. Unpatchify: 각 token의 값을 원래 patch의 위치에 배치해 $(64\times64\times8)$을 만든다.
 
-1번과 2번은 ViT와 같고, patch로 자르는 대상이 이미지가 아니라 **noisy latent**라는 점만 다르다.
-Sampler는 이 출력으로 다음 latent를 만들고, 되풀이가 끝난 latent를 VAE decoder가 이미지로 바꾼다.
+Patchify와 patch embedding은 ViT와 같고, 입력이 이미지가 아니라 **noisy latent**라는 점만 다르다.
+Sampler가 이 출력으로 다음 step의 latent를 계산하고, 마지막 latent를 VAE decoder가 이미지로 바꾼다.
 
 원논문은 U-Net의 inductive bias가 diffusion model의 성능에 꼭 필요하지 않고, 표준 Transformer로 바꿀 수 있음을 보이려 했다.
 구조를 표준 Transformer에 가깝게 둔 것은 depth, width, token 수를 늘려 성능을 올리는 Transformer의 scaling 성질을 그대로 가져오기 위해서다.
-
-Token 수는 patch 크기 $p$가 정한다.
-$64\times64$ latent에서 $p=4$이면 token은 256개이고, $p=2$이면 1,024개다.
-Token 수가 4배가 되면 attention의 점수 행렬은 원소 수가 16배가 되고, 선형층과 MLP의 비용은 4배가 된다.
-이후의 DiT 계열 모델은 token에 위치 벡터를 더하는 대신, rotary position embedding(RoPE)을 2차원으로 넓혀 쓰는 경우가 많다.[^rope2d]
 
 ## 2. 조건 주입
 
@@ -264,7 +258,6 @@ Denoising의 시간 단계는 그 영상 전체에 남아 있는 noise 수준을
 [^fid]: Heusel, M., Ramsauer, H., Unterthiner, T., Nessler, B., & Hochreiter, S. (2017). GANs Trained by a Two Time-Scale Update Rule Converge to a Local Nash Equilibrium. *NeurIPS*. [논문](https://arxiv.org/abs/1706.08500).
 [^sd3]: Esser, P., Kulal, S., Blattmann, A., et al. (2024). Scaling Rectified Flow Transformers for High-Resolution Image Synthesis. *ICML*. [출판본](https://proceedings.mlr.press/v235/esser24a.html), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 [^rf]: Liu, X., Gong, C., & Liu, Q. (2023). Flow Straight and Fast: Learning to Generate and Transfer Data with Rectified Flow. *ICLR*. [논문](https://arxiv.org/abs/2209.03003).
-[^rope2d]: Heo, B., Park, S., Han, D., & Yun, S. (2024). Rotary Position Embedding for Vision Transformer. *ECCV*. [논문](https://arxiv.org/abs/2403.13298).
 [^kontext]: Black Forest Labs. (2025). FLUX.1 Kontext: Flow Matching for In-Context Image Generation and Editing in Latent Space. *arXiv*. [논문](https://arxiv.org/abs/2506.15742).
 [^wan]: Wan Team. (2025). Wan: Open and Advanced Large-Scale Video Generative Models. *arXiv*. [논문](https://arxiv.org/abs/2503.20314).
 [^fvd]: Unterthiner, T., van Steenkiste, S., Kurach, K., et al. (2018). Towards Accurate Generative Models of Video: A New Metric & Challenges. *arXiv*. [논문](https://arxiv.org/abs/1812.01717).
