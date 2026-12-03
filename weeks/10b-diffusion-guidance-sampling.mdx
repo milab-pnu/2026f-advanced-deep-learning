@@ -558,7 +558,9 @@ $dt$가 $\Delta t$를 한없이 줄인 것이듯, $dw$는 분산이 $\Delta t$�
 이런 무작위 변화를 시간에 따라 쌓아 간 $w$를 Brownian motion이라 하고, 길이 $\Delta t$인 구간에서 $w$가 변한 양은 평균 0, 공분산 $\Delta t I$인 Gaussian이다.
 우변의 첫 항처럼 $dt$에 비례하는 예측 가능한 변화를 **drift**, $dw$가 붙은 무작위 변화를 **diffusion**이라 한다.
 이 SDE는 DDPM의 noise 추가에 대응한다.
-$x_0$의 분산이 1이면 $x_t$의 분산도 모든 시점에서 1로 유지되므로 variance-preserving(VP) SDE라 부른다.
+**$x_0$의 분산이 1이면 $x_t$의 분산도 모든 시점에서 1로 유지되므로 variance-preserving(VP) SDE라 부른다.**
+VP SDE는 식의 꼴을 가리키는 이름이고, $\beta(t)$를 어떻게 고르느냐에 따라 서로 다른 과정이 된다.
+DDPM의 선형 schedule과 cosine schedule은 꼴이 같고 $\beta(t)$만 다른 VP SDE다.
 
 아래 그림은 앞의 두 봉우리 분포를 데이터로 두고, 이 SDE를 따르는 표본 경로를 그린 것이다.
 
@@ -623,41 +625,43 @@ $$
 
 Forward SDE를 거꾸로 따라가면 noise에서 데이터로 가는 생성이 된다.
 거꾸로 가는 식에는 forward에 없던 score가 들어간다.
-
 일반적으로 forward SDE를 $dx=f(x,t)dt+g(t)dw$라 쓰자.
-$f$는 값을 당기는 방향과 세기를 정하는 drift이고, $g$는 흔드는 세기다.
-VP SDE에서는 $f=-\frac12\beta(t)x$, $g=\sqrt{\beta(t)}$이고, 앞의 예에서는 $f=-0.1x$, $g=1$이다.
-이를 거꾸로 진행하는 SDE는 다음과 같다.
+$f$는 값을 당기는 방향과 세기를 정하는 drift이고, $g$는 무작위로 흔드는 diffusion 세기다.
+이에 대한 reverse SDE는 다음과 같다.
 
 $$
-dx=\bigl[f(x,t)-g(t)^2\nabla_x\log p_t(x)\bigr]dt+g(t)d\bar w.
+dx=\bigl[\underbrace{f(x,t)}_{\text{forward의 drift}}-\underbrace{g(t)^2\nabla_x\log p_t(x)}_{\text{score 보정}}\bigr]dt+\underbrace{g(t)}_{\text{forward의 diffusion}}d\bar w.
 $$
 
-여기서 시간은 1에서 0으로 감소하므로 $dt$는 음수다.
+이 식은 시간을 1에서 0으로 거꾸로 가면서 읽는다.
+**그래서 짧은 시간 $dt$가 음수다.**
 $d\bar w$는 거꾸로 가는 동안 새로 뽑는 무작위 변화다.
-Forward와 견주면 흔드는 항은 그대로이고, 당기는 항에 score가 붙은 항 하나가 더해졌다.
-실제 생성은 출발 분포인 표준 Gaussian에서 새 표본을 뽑고, 이 식을 따르는 표본 경로를 수치적으로 만든다.
+Forward와 비교해 보면 drift와 diffusion은 그대로이고, score가 붙은 보정 항 하나가 더해졌다.
+생성할 때는 표준 Gaussian에서 값을 하나 뽑아 $t=1$에서 출발하고, 이 식을 한 걸음씩 적용해 $t=0$까지 간다.
 
 Score가 들어가는 이유는 다음과 같다.
 Forward process의 한 위치 $x_t$에는 서로 다른 원본에서 출발한 경로들이 모일 수 있다.
 Forward SDE의 그림에서도 오른쪽 끝 근처의 한 위치를 주황 경로와 파랑 경로가 함께 지나간다.
 정확하게 역방향 표본을 뽑으려면 어느 쪽에서 온 경로가 전체적으로 더 많은지 알아야 한다.
 그 정보는 모든 원본을 고려한 현재 시점의 분포 $p_t$에 들어 있고, 그 log density의 기울기인 score가 이를 전달한다.
-Reverse SDE의 식 자체는 시간 반전 정리에서 나온 결과다.
-[스탠퍼드 CME 296의 reverse SDE 풀이](https://cme296.stanford.edu/slides/spring26-cme296-lecture2.pdf#page=89)는 식의 각 항에 forward의 drift, score로 하는 보정, 무작위 항이라는 이름을 붙여 보여 준다.
+Reverse SDE의 식은 Fokker–Planck 방정식으로 유도하는데, 이 과목의 범위를 넘으므로 결과만 받아 쓴다.<Sidenote>Fokker–Planck 방정식은 SDE를 따르는 값들의 density $p_t(x)$가 시간에 따라 어떻게 변하는지를 적은 식이다. SDE가 표본 하나의 움직임을 적는다면, 이 방정식은 표본 전체의 분포가 변해 가는 모습을 적는다. $x$가 1차원이면 $\frac{\partial p_t}{\partial t}=-\frac{\partial}{\partial x}\bigl[f\,p_t\bigr]+\frac12g^2\frac{\partial^2p_t}{\partial x^2}$이고, 첫 항은 drift가 분포를 옮기는 효과, 둘째 항은 diffusion이 분포를 퍼뜨리는 효과다.</Sidenote>
 
 DDPM에 해당하는 VP SDE를 reverse SDE에 대입하면 다음과 같다.
+VP SDE에서는 $f=-\frac12\beta(t)x$, $g=\sqrt{\beta(t)}$이다.
 
 $$
 dx=\left[-\frac12\beta(t)x-\beta(t)\nabla_x\log p_t(x)\right]dt +\sqrt{\beta(t)}\,d\bar w.
 $$
 
-역시간 한 걸음의 길이를 $h>0$으로 놓고 $dt=-h$를 대입하면 score 항의 변화는 $+\beta(t)h\nabla_x\log p_t(x)$다.
-따라서 score는 역방향 갱신을 높은 density 쪽으로 이끄는 데 기여한다.
+Forward SDE는 한 걸음씩 풀 필요가 없었다.
+$q_t(x_t\mid x_0)$가 식으로 주어져서 어느 시점의 값이든 한 번에 뽑을 수 있기 때문이다.
+Reverse SDE에는 그런 식이 없다.
+Score를 신경망이 내므로, 걸음마다 신경망을 호출해 한 걸음씩 풀어야 한다.
 
 이 SDE를 푸는 가장 단순한 방법은 Euler–Maruyama 방식이다.
-앞의 예에서 규칙을 한 걸음씩 적용한 것이 바로 이 방식이다.
-현재 시점의 drift와 score가 걸음 하나 동안 변하지 않는다고 보고 $t$에서 $t-h$까지 한 번에 이동하며, 무작위 항은 Gaussian에서 새로 뽑아 더한다.
+SDE를 처음 설명한 예에서 규칙을 한 걸음씩 적용한 것이 바로 이 방식이다.
+걸음의 길이를 $h>0$이라 하면 한 걸음은 $t$에서 $t-h$로 간다.
+현재 시점의 drift와 score가 걸음 하나 동안 변하지 않는다고 보고 한 번에 이동하며, 무작위 항은 Gaussian에서 새로 뽑아 더한다.
 알 수 없는 score 자리에는 신경망의 noise 예측에서 얻은 $s_\theta(x_t,t)=-\epsilon_\theta(x_t,t)/\sqrt{1-\bar\alpha(t)}$를 넣는다.
 $z\sim\mathcal{N}(0,I)$를 새로 뽑으면 VP SDE의 근사 갱신은 다음과 같다.
 
@@ -665,14 +669,18 @@ $$
 x_{t-h}\approx x_t+ \left[\frac12\beta(t)x_t+\beta(t)s_\theta(x_t,t)\right]h +\sqrt{\beta(t)h}\,z.
 $$
 
-이 식은 reverse SDE에 $dt=-h$를 대입하고, 길이 $h$인 구간의 Brownian 증가량을 $\sqrt h\,z$로 뽑은 것이다.
+이 식은 reverse SDE의 $dt$ 자리에 $-h$를, $d\bar w$ 자리에 $\sqrt h\,z$를 넣은 것이다.
+길이 $h$인 걸음에 더하는 무작위 값의 분산이 $h$여야 하므로 $\sqrt h$가 붙는다.
+$dt$가 음수여서 대괄호 안의 두 항은 부호가 모두 뒤집혔다.
+Forward에서 $x$를 0 쪽으로 당기던 항은 이제 $x$를 0에서 멀어지게 하고, score 항은 $x$를 density가 높은 쪽으로 옮긴다.
 
 <Callout type="example">
 두 봉우리 예에서 $\beta(t)=5$, 걸음의 길이 $h=0.1$로 세 걸음을 가 보자.
 한 걸음에서 $x_t$에 더하는 것은 세 가지다.
 Forward에서 0 쪽으로 당겼던 것을 되돌리는 $\frac12\beta x_th=0.25\,x_t$, score 방향으로 옮기는 $\beta s_\theta h=0.5\,s_\theta$, 새 noise $\sqrt{\beta h}\,z\approx0.707\,z$다.
 $t=1$에서 $x_1=1$로 출발하고, 뽑힌 값이 차례로 $z=0.3,\,-0.5,\,0.8$이었다고 하자.
-Score는 이 예의 분포에서 식으로 계산한 값을 쓴다.
+실제 생성에서는 걸음마다 신경망을 한 번 호출해 그 위치의 score를 얻는다.
+여기서는 분포를 알고 있으므로 식으로 계산한 score를 쓴다.
 
 $$
 \begin{aligned}
@@ -682,8 +690,8 @@ $$
 \end{aligned}
 $$
 
-걸음마다 신경망을 한 번 호출해 그 위치의 score를 새로 얻는다.
-이 걸음을 $t=0$까지 열 번 되풀이하면 표본 하나가 나온다.
+위치가 바뀌면 score도 달라지므로 걸음마다 새로 구한다.
+같은 방식으로 일곱 걸음을 더 가면 $t=0$에 도착하고, 그때의 값이 생성한 표본이다.
 </Callout>
 
 같은 두 봉우리 예에서 이 갱신을 되풀이하면 다음과 같은 경로가 나온다.
@@ -718,30 +726,21 @@ $$
 </figure>
 
 이렇게 현재 상태와 모델 예측으로 다음 상태를 계산하는 규칙을 sampler라 한다.
-위의 갱신식은 reverse SDE를 유한한 걸음으로 푸는 sampler다.
+**위의 갱신식은 reverse SDE를 유한한 걸음으로 푸는 sampler다.**
 걸음마다 신경망을 한 번 호출하므로, 걸음 수가 곧 신경망의 호출 횟수다.
 
 DDPM은 학습에 쓴 단계를 **생성에서도 하나씩 모두 밟는다.**
-DDPM에서 생성 모델은 $T$개의 역방향 전이를 차례로 이은 것으로 정의되기 때문이다. 그래서 생성이 느리다.
+DDPM에서 생성 모델은 $T$개의 역방향 전이를 차례로 이은 것으로 정의되기 때문이다.
+그래서 생성이 느리다.
 각 전이를 Gaussian으로 둘 수 있었던 것도 한 단계에 더하는 noise가 작다는 조건 덕분이다.
 여러 단계를 한 번에 건너뛰는 전이는 이 정의 안에 없고, 그 전이는 Gaussian이라는 보장도 없다.
-**DDPM에서는 생성의 걸음 수가 학습 때의 단계 수 $T$로 정해져 있었지만, 여기서는 걸음의 길이 $h$를 고르는 사람이 정한다.**
+**DDPM에서는 생성의 걸음 수가 학습 때의 단계 수 $T$로 정해져 있었지만, 여기서는 SDE를 푸는 사람이 걸음의 길이 $h$를 골라 정한다.**
 
 걸음 수를 바꾸어도 신경망은 다시 학습하지 않는다.
 신경망이 하는 일은 주어진 noise 수준에서 noise 예측, 곧 score를 내는 것이고, 이 일은 걸음의 길이와 무관하기 때문이다.
 다만 DDPM 방식으로 학습한 신경망은 학습 때의 noise 수준들만 보았으므로, 실제로는 그 가운데 일부를 골라 방문한다.
 
 DDPM의 역방향 갱신은 reverse SDE를 학습 때의 단계 간격, 곧 $h=1/T$로 푸는 sampler에 해당한다.
-DDPM의 평균 식과 위의 갱신식을 나란히 놓으면 확인된다.
-DDPM의 생성에서 $x_{t-1}$의 평균은 $\frac{1}{\sqrt{\alpha_t}}\left(x_t+\beta_t s_\theta\right)$였다.
-$\alpha_t=1-\beta_t$이고 $\beta_t$가 작으므로 $1/\sqrt{1-\beta_t}\approx1+\frac12\beta_t$로 근사하고, $\beta_t$의 제곱이 붙는 항을 버린다.
-
-$$
-\frac{1}{\sqrt{\alpha_t}}\left(x_t+\beta_t s_\theta\right)\approx x_t+\frac12\beta_t x_t+\beta_t s_\theta.
-$$
-
-Euler 갱신식에 $h=1/T$를 넣으면 $\beta(t)h$가 DDPM의 $\beta_t$이므로 두 식의 평균이 같다.
-더하는 noise의 분산도 Euler 갱신식에서는 $\beta(t)h$이고, DDPM에서 분산 $\sigma_t^2$를 $\beta_t$로 둔 선택이 이에 해당한다.
 
 ### 2-4. NCSN과 annealed Langevin dynamics
 
@@ -753,8 +752,8 @@ $$
 x\leftarrow x+\frac{\eta}{2}\nabla_x\log p(x)+\sqrt{\eta}\,z,\qquad z\sim\mathcal{N}(0,I).
 $$
 
-$\eta$는 걸음의 크기다.
 이것도 당기는 항과 흔드는 항으로 이루어진 규칙이고, 당기는 방향이 score라는 점이 앞의 예와 다르다.
+$\eta$가 걸음의 길이에 해당하고, 흔드는 항에 $\sqrt{\eta}$가 붙는 까닭도 $\sqrt{\Delta t}$ 때와 같다.
 
 <Callout type="example">
 평균 2, 분산 1인 Gaussian의 score는 $2-x$였다.
@@ -826,21 +825,23 @@ NCSN과 DDPM은 뼈대가 같다.
 DDPM은 원본에 $\sqrt{\bar\alpha_t}$를 곱해 줄이면서 noise를 더하고, NCSN은 원본을 그대로 둔 채 $x_0+\sigma_i\epsilon$처럼 noise만 키운다.
 
 Song 등은 두 갈래를 연속 시간의 SDE라는 하나의 틀로 묶었고, 이 틀을 흔히 Score SDE라 부른다.
-DDPM의 noise 추가는 VP SDE의 이산화다.
-NCSN의 noise 추가는 drift 없이 noise만 키우는 variance-exploding(VE) SDE의 이산화다.
+DDPM의 noise 추가는 VP SDE를 걸음의 길이 $1/T$로 한 걸음씩 적용한 것이었다.
+NCSN의 noise 추가는 당기는 항 없이 흔드는 항만 있는 SDE에 해당한다.
+원본을 줄이지 않고 noise만 더해 분산이 계속 커지므로 variance-exploding(VE) SDE라 부른다.
 
 $$
 dx=\sqrt{\frac{d[\sigma^2(t)]}{dt}}\,dw.
 $$
 
-$\sigma(t)$는 시간에 따라 커지는 noise 수준이고, 근호 안은 단위 시간에 늘어나는 분산이다.
+$\sigma(t)$는 시간에 따라 커지는 noise 수준이다.
+근호 안은 단위 시간에 늘어나는 분산으로, VP SDE의 $\beta(t)$처럼 noise를 더하는 빠르기다.
 두 경우 모두 생성은 score를 넣은 reverse SDE를 푸는 일이다.
 [스탠퍼드 CME 296의 연표](https://cme296.stanford.edu/slides/spring26-cme296-lecture2.pdf#page=71)는 diffusion 갈래와 score matching 갈래가 2020년의 SDE에서 만나는 과정을 한 장에 정리했다.
 
 ### 2-5. DDIM의 단계 건너뛰기
 
 Reverse SDE를 큰 걸음으로 풀면 걸음 수는 줄지만 한 걸음의 오차가 커진다.
-DDIM은 걸음 수가 적어도 품질이 덜 떨어지는 sampler이고, SDE와는 다른 길로 유도되었다.
+DDIM은 걸음 수가 적어도 품질이 덜 떨어지는 sampler이고, SDE와는 다른 길로 유도되었다.[^ddim]
 
 DDIM은 DDPM과 같은 방식으로 학습한 noise 예측 모델을 그대로 쓰면서 단계를 건너뛴다.
 DDPM에서 흔히 쓰는 단순 noise 예측 손실은 각 시점의 분포 $q(x_t\mid x_0)$에만 의존하고, 단계와 단계가 어떻게 이어지는지는 쓰지 않기 때문이다.
@@ -919,6 +920,12 @@ $$
 
 Reverse SDE와 비교하면 무작위 항 $g(t)\,d\bar w$가 없고 score 항의 계수가 절반이다.
 무작위 항이 없으므로 초기 noise가 정해지면 경로가 하나로 정해진다.
+
+<Callout type="example">
+SDE를 처음 설명한 예에서 흔드는 항을 빼면 한 걸음이 $x_{k+1}=x_k-0.1\,x_k\,\Delta t$가 되고, 이것이 ODE를 한 걸음씩 푸는 식이다.
+$x_0=2$, $\Delta t=1$로 세 걸음을 가면 $1.8$, $1.62$, $1.458$이다.
+뽑는 값이 없으므로 몇 번을 다시 풀어도 같은 값이 나온다.
+</Callout>
 
 아래 그림은 같은 예에서 이 ODE의 경로와 DDIM의 걸음을 함께 그린 것이다.
 
@@ -1020,7 +1027,7 @@ Sampler를 쓰려면 두 가지를 정한다.
 |---|---|---|
 | 모델 예측 | 같은 $x_t$와 $t$로 신경망을 두 번 호출. 조건 자리에 한 번은 $\varnothing$, 한 번은 ‘개’를 넣음 | $\epsilon_u$, $\epsilon_c$ |
 | Guidance | 두 예측의 차이에 scale을 적용 | $\epsilon_{\mathrm{cfg}}$ |
-| Sampler | 현재 상태와 결합된 예측을 선택한 갱신식에 넣음 | 다음 상태 $x_r$ |
+| Sampler | 현재 상태와 guidance를 적용한 예측을 선택한 갱신식에 넣음 | 다음 상태 $x_r$ |
 | 반복 | 다음 상태를 새 입력으로 사용 | 마지막 단계까지 갱신 |
 
 같은 noise 예측을 입력으로 쓰는 sampler끼리는 학습된 모델을 유지한 채 갱신 방법과 걸음 수를 바꿔 비교할 수 있다.
