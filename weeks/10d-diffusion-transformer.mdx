@@ -63,118 +63,115 @@ Sampler가 이 출력으로 다음 step의 latent를 계산하고, 마지막 lat
 
 ## 2. 조건 주입
 
-DiT block은 표준 Transformer block처럼 self-attention과 MLP를 residual connection으로 잇는다.
-DiT가 바꾼 것은 시간과 class 조건을 block에 넣는 방식이다.
+DiT가 받는 조건은 시간 $t$와 class label이다.
+시간은 sinusoidal 값으로 표현한 뒤 MLP에 통과시키고, class label은 embedding table에서 꺼낸다.
+둘 다 hidden dimension과 같은 길이의 벡터가 되며, DiT-XL에서는 $(1152)$다.
+원논문은 이 두 벡터를 Transformer block에 넣는 방법 세 가지를 비교했다.
 
-<Figure src={ditBlock.src} alt="왼쪽에는 noisy latent가 patchify, DiT block, 선형 변환을 거쳐 noise와 분산 예측으로 바뀌는 구조가 있다. 오른쪽에는 조건을 주입하는 adaLN-Zero, cross-attention, in-context block의 비교가 있다." caption="DiT의 전체 경로와 조건을 주입하는 세 가지 block. 왼쪽 아래의 timestep과 class label이 조건을 구성한다. adaLN-Zero block에서 조건은 각 경로의 scale·shift(γ, β)와 residual에 더하기 전의 gate(α)를 만든다. 그림의 α가 본문 식의 g(c)에 해당한다." source="Peebles & Xie (2023), Figure 3 · CC BY 4.0" wide />
+<Figure src={ditBlock.src} alt="왼쪽에는 noisy latent가 patchify, DiT block, 선형 변환을 거쳐 noise와 분산 예측으로 바뀌는 구조가 있다. 오른쪽에는 조건을 주입하는 adaLN-Zero, cross-attention, in-context block의 비교가 있다." caption="DiT의 전체 경로와, 조건을 넣는 세 가지 block. 왼쪽 아래의 timestep과 class label이 조건이다." source="Peebles & Xie (2023), Figure 3" wide />
 
-오른쪽의 흐린 두 block은 원논문이 대안으로 비교한 방식이고, 이어지는 설명은 adaLN-Zero block을 기준으로 한다.
-Cross-attention 방식은 조건을 별도의 token으로 두고, 이를 읽는 attention 층을 block에 하나 더 넣는다.
-In-context 방식은 조건 token을 이미지 token 뒤에 이어 붙여 같은 self-attention으로 처리한다.
-원논문의 비교에서는 adaLN-Zero로 생성한 이미지의 품질 지표가 학습 내내 가장 좋았다.
-연산량도 cross-attention은 약 15% 늘리지만 adaLN은 거의 늘리지 않는다.
+| 방법 | 조건이 들어가는 자리 | Gflops |
+|---|---|---|
+| adaLN-Zero | Layer normalization 뒤의 scale과 shift, residual connection 앞의 gate | 118.6 |
+| Cross-attention | Block에 추가한 cross-attention 층 | 137.6 |
+| In-context conditioning | 입력 token 열 | 119.4 |
 
-### 2-1. Adaptive layer normalization
+Gflops는 denoiser를 한 번 실행하는 데 드는 부동소수점 연산 수를 10억 단위로 적은 것이고, 표의 값은 $256\times256$ 이미지에서 DiT-XL/2로 잰 것이다.
+생성 품질은 FID(Fréchet Inception Distance)로 비교했다.[^fid]
+FID는 생성한 이미지와 실제 이미지의 특징 분포가 얼마나 다른지를 재는 값이고, 낮을수록 좋다.
+원논문의 비교에서는 adaLN-Zero의 FID가 학습 내내 가장 낮았고, DiT는 이 방법을 쓴다.
 
-DiT의 입력은 token만이 아니다.
-모델은 현재 $t$에 해당하는 timestep embedding과 생성할 class의 embedding을 조건으로 받는다.
-Timestep embedding은 현재 noise 수준을 알려 주고, class embedding은 만들 이미지의 범주를 알려 준다.
-원논문의 구현은 timestep을 여러 주파수의 sinusoidal 값으로 표현한 뒤 작은 MLP에 통과시킨다.
-Class label은 embedding table에서 같은 차원의 벡터로 바꾼다.
-모델은 두 벡터를 더해 조건 벡터 $c$를 만든다.
-DiT-XL에서 $c$는 길이 1152의 벡터 하나다.
-그래서 같은 `개` class라도 시간 단계가 바뀌면 $c$가 달라지고, 같은 시간이라도 class가 바뀌면 $c$가 달라진다.
+### 2-1. adaLN-Zero
 
-Layer normalization은 token의 hidden 차원에 걸친 값을 정규화한다.
-DiT의 adaptive layer normalization(adaLN)은 조건 벡터 $c$를 이용해 정규화 결과의 크기와 이동량을 조절한다.
-조건 벡터에서 만든 두 벡터를 $\gamma(c)$와 $\beta(c)$라 하면 adaLN은 다음과 같다.
+시간의 벡터와 class의 벡터를 더해 조건 벡터 $c$ $(1152)$ 하나로 만든다.
+Block마다 Linear 층이 $c$에서 $(6912)$ 길이의 벡터를 만들고, 이를 $(1152)$짜리 여섯 개로 나눈다.
+Self-attention 경로가 $\gamma_1$, $\beta_1$, $\alpha_1$을 쓰고 MLP 경로가 $\gamma_2$, $\beta_2$, $\alpha_2$를 쓴다.
+
+<figure class="lecture-figure lecture-figure--wide">
+<svg viewBox="0 0 950 284" role="img" aria-label="위쪽은 token의 경로다. 1024×1152 크기의 입력 h가 LayerNorm을 지나고, 조건에서 만든 γ1과 β1로 scale과 shift를 받은 뒤 self-attention을 지난다. 그 출력에 gate α1을 곱하고 입력 h를 residual connection으로 더해 1024×1152 크기의 h1을 얻는다. 크기는 처음부터 끝까지 1024×1152다. 아래쪽은 조건의 경로다. 시간과 class를 합친 길이 1152의 조건 벡터 c가 SiLU와 Linear 층을 지나 길이 6912의 벡터가 되고, 이를 여섯으로 나눈 γ1, β1, α1, γ2, β2, α2가 각각 길이 1152다. MLP 경로는 γ2, β2, α2로 같은 계산을 한다." xmlns="http://www.w3.org/2000/svg" font-family="ui-sans-serif, system-ui, sans-serif">
+<defs><marker id="w10d1-k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0f172a"/></marker></defs>
+<path d="M106 96 H174" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10d1-k)"/>
+<path d="M272 96 H340" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10d1-k)"/>
+<path d="M438 96 H506" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10d1-k)"/>
+<path d="M604 96 H672" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10d1-k)"/>
+<path d="M770 96 H838" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10d1-k)"/>
+<path d="M58 78 V34 H805 V93" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10d1-k)"/>
+<rect x="10" y="78" width="96" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="58" y="100" text-anchor="middle" font-size="12" fill="#0f172a">1024×1152</text>
+<rect x="176" y="78" width="96" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="224" y="100" text-anchor="middle" font-size="12" fill="#0f172a">1024×1152</text>
+<rect x="342" y="78" width="96" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="390" y="100" text-anchor="middle" font-size="12" fill="#0f172a">1024×1152</text>
+<rect x="508" y="78" width="96" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="556" y="100" text-anchor="middle" font-size="12" fill="#0f172a">1024×1152</text>
+<rect x="674" y="78" width="96" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="722" y="100" text-anchor="middle" font-size="12" fill="#0f172a">1024×1152</text>
+<rect x="840" y="78" width="96" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="888" y="100" text-anchor="middle" font-size="12" fill="#0f172a">1024×1152</text>
+<text x="141" y="68" text-anchor="middle" font-size="11" fill="#64748b">LayerNorm</text>
+<text x="307" y="68" text-anchor="middle" font-size="11" fill="#1f9d55">×(1+γ₁), +β₁</text>
+<text x="473" y="68" text-anchor="middle" font-size="11" fill="#2a78d6">Self-attention</text>
+<text x="639" y="68" text-anchor="middle" font-size="11" fill="#1f9d55">×α₁</text>
+<text x="813" y="68" text-anchor="start" font-size="11" fill="#64748b">더하기</text>
+<text x="430" y="28" text-anchor="middle" font-size="11" fill="#64748b">Residual connection</text>
+<text x="58" y="130" text-anchor="middle" font-size="11" fill="#64748b">h: block의 입력</text>
+<text x="888" y="130" text-anchor="middle" font-size="11" fill="#64748b">h₁</text>
+<path d="M106 232 H174" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10d1-k)"/>
+<path d="M272 232 H340" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10d1-k)"/>
+<path d="M370 214 V160 H307 V99" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10d1-k)"/>
+<path d="M410 214 V176 H639 V99" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10d1-k)"/>
+<rect x="10" y="214" width="96" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="58" y="236" text-anchor="middle" font-size="12" fill="#0f172a">1152</text>
+<rect x="176" y="214" width="96" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="224" y="236" text-anchor="middle" font-size="12" fill="#0f172a">6912</text>
+<rect x="342" y="214" width="96" height="36" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/><text x="390" y="236" text-anchor="middle" font-size="12" fill="#0f172a">6×1152</text>
+<text x="58" y="266" text-anchor="middle" font-size="11" fill="#64748b">c: 시간 + class</text>
+<text x="390" y="266" text-anchor="middle" font-size="11" fill="#64748b">γ₁, β₁, α₁, γ₂, β₂, α₂</text>
+<text x="140" y="224" text-anchor="middle" font-size="11" fill="#2a78d6">SiLU, Linear</text>
+<text x="306" y="224" text-anchor="middle" font-size="11" fill="#64748b">6등분</text>
+<text x="299" y="154" text-anchor="end" font-size="11" fill="#1f9d55">γ₁, β₁</text>
+<text x="647" y="170" text-anchor="start" font-size="11" fill="#1f9d55">α₁</text>
+<text x="520" y="236" text-anchor="start" font-size="11" fill="#64748b">MLP 경로는 h₁에서 출발해 γ₂, β₂, α₂로 같은 계산을 한다.</text>
+</svg>
+<figcaption>adaLN-Zero block의 self-attention 경로. 상자는 배열의 크기, 화살표는 연산이다. 파란 글자는 학습되는 가중치를 가진 연산, 초록은 조건에서 만든 값을 쓰는 연산이다.</figcaption>
+</figure>
+
+$\gamma$와 $\beta$는 layer normalization의 출력에 scale과 shift로 적용한다.
+이를 adaptive layer normalization(adaLN)이라 한다.
 
 $$
-\operatorname{adaLN}(h,c)=\bigl(1+\gamma(c)\bigr)\odot\operatorname{LN}(h)+\beta(c).
+\operatorname{adaLN}(h;\gamma,\beta)=(1+\gamma)\odot\operatorname{LN}(h)+\beta.
 $$
 
-$h$는 token의 hidden vector, $\odot$는 원소별 곱이다.
-이 표기에서 $\gamma=0$, $\beta=0$이면 정규화 결과가 그대로 전달된다.
-adaLN은 조건에 따라 각 hidden 차원을 얼마나 키우고 옮길지 바꾼다.
-그래서 같은 token도 시간과 class에 따라 다르게 처리된다.
-직관적으로는 noise가 많은 초반에 전체 구도에 관한 차원을 키우고, noise가 거의 없는 막바지에 털의 결 같은 세부에 관한 차원을 키우는 조절을 떠올리면 된다.
-여기의 $\beta$는 diffusion noise schedule의 $\beta_t$와 다른 값이다.
-
-### 2-2. AdaLN-Zero와 residual gate
-
-원논문이 주로 쓰는 adaLN-Zero는 attention과 MLP 앞에 각각 조건으로 만든 scale과 shift를 적용한다.
-그리고 각 연산의 출력을 residual 경로에 더하기 전에 별도의 gate를 곱한다.
-각 block의 조건 처리층은 $c$에서 attention용 shift·scale·gate와 MLP용 shift·scale·gate를 만든다.
-각 벡터의 길이가 hidden dimension $D$이므로 이 여섯 벡터를 합친 출력의 길이는 $6D$이고, DiT-XL에서는 6,912다.
-조건 벡터는 모든 위치에 똑같이 주어지지만, 위치마다 hidden 값이 다르므로 결과도 위치마다 다르다.
-경로 하나만 간단히 쓰면 다음과 같다.
+$\alpha$는 self-attention이나 MLP의 출력을 residual connection에 더하기 전에 곱하는 gate다.
+Block 하나의 계산은 다음과 같다.
 
 $$
-h'=h+g(c)\odot F\bigl(\operatorname{adaLN}(h,c)\bigr).
+h_1=h+\alpha_1\odot\operatorname{Attn}\bigl(\operatorname{adaLN}(h;\gamma_1,\beta_1)\bigr),
+\qquad
+h_2=h_1+\alpha_2\odot\operatorname{MLP}\bigl(\operatorname{adaLN}(h_1;\gamma_2,\beta_2)\bigr).
 $$
 
-$F$는 attention 또는 MLP이고 $g(c)$는 조건에서 만든 차원별 gate다.
-두 경로를 순서대로 쓰면 첫 번째가 self-attention, 두 번째가 MLP다.
-두 경로는 정규화와 gate에 서로 다른 조건부 벡터를 쓴다.
+$\odot$는 원소별 곱이고, 여기의 $\beta$는 noise schedule의 $\beta_t$와 다른 값이다.
+$c$가 벡터 하나이므로 token 1,024개에 모두 같은 $\gamma$, $\beta$, $\alpha$가 적용된다.
 
-$$
-h_1=h+g_{\mathrm{attn}}(c)\odot\operatorname{Attn}(\operatorname{adaLN}_{\mathrm{attn}}(h,c)).
-$$
+이름의 Zero는 초기화에서 왔다.
+여섯 벡터를 만드는 Linear 층의 가중치와 bias를 0으로 두고 학습을 시작한다.
+그러면 처음에는 $\alpha_1=\alpha_2=0$이어서 $h_2=h$이고, block은 입력을 그대로 내보낸다.
+원논문은 residual block을 이렇게 항등 함수로 초기화하면 학습에 유리하다는 앞선 연구를 따랐다고 밝혔다.
 
-$$
-h_2=h_1+g_{\mathrm{mlp}}(c)\odot\operatorname{MLP}(\operatorname{adaLN}_{\mathrm{mlp}}(h_1,c)).
-$$
+### 2-2. Cross-attention
 
-다음 block은 $h_2$를 받아 자체 가중치로 같은 순서의 연산을 수행한다.
+시간의 벡터와 class의 벡터를 더하지 않고, 길이 2의 조건 token 열 $(2\times1152)$로 둔다.
+Block에는 self-attention 뒤에 cross-attention 층을 하나 추가한다.
+이 층에서 이미지 token $(1024\times1152)$이 query가 되고 조건 token이 key와 value가 되므로, attention map은 $(1024\times2)$다.
+Stable Diffusion의 U-Net이 text encoding $(77\times768)$을 읽는 방식과 같다.
+층이 하나 늘어나므로 세 방법 가운데 계산량이 가장 많이 늘고, 그 양은 약 15%다.
 
-DiT의 공식 구현은 조건 처리층의 마지막 선형층을 0으로 초기화한다.
-그래서 처음에는 $\gamma(c)$, $\beta(c)$, $g(c)$가 모두 0이고, gate $g(c)$가 0이므로 각 block은 입력을 그대로 전달한다.
-예를 들어 어떤 차원에서 입력이 2이고 $F$의 출력이 0.4라면 gate가 0일 때 출력은 2, gate가 0.5일 때 출력은 2.2다.
-그래서 모델은 각 block이 입력을 그대로 전달하는 상태에서 학습을 시작하고, 학습이 진행되면서 residual 경로를 점차 쓰게 된다.
+### 2-3. In-context conditioning
 
-## 3. 계산량과 생성 품질
+두 벡터를 token 두 개로 보고 이미지 token 열 뒤에 이어 붙인다.
+입력은 $(1024\times1152)$에서 $(1026\times1152)$가 된다.
+Block은 바꾸지 않고 표준 ViT block을 그대로 쓰며, self-attention에서 이미지 token이 조건 token을 함께 읽는다.
+ViT의 class token과 비슷한 방식이다.
+마지막 block을 지난 뒤에는 조건 token 두 개를 떼어 내고 이미지 token만 출력층으로 보낸다.
+Token이 두 개 늘 뿐이어서 계산량은 거의 늘지 않는다.
 
-크기를 키우면 품질이 어떻게 되는지 보려면 품질을 잴 지표가 필요하다.
-DiT 원논문은 생성 이미지 평가에 흔히 쓰는 FID(Fréchet Inception Distance)를 쓴다.[^fid]
-FID는 실제 이미지 묶음과 생성 이미지 묶음을 모두 ImageNet으로 학습한 Inception-v3 분류 신경망에 통과시켜 특징 벡터를 얻는다.
-그리고 각 묶음의 특징 분포를 평균과 공분산으로 요약해, 두 분포가 얼마나 떨어져 있는지를 거리로 잰다.
-생성 이미지의 특징 통계가 실제 이미지와 비슷할수록 FID가 작아지므로, **FID는 낮을수록 좋다.**
-이미지 한 장씩 채점하지 않고 두 묶음의 통계를 비교하므로, 생성 이미지를 많이 뽑아 계산한다.
-DiT 원논문은 생성 이미지 5만 장으로 계산한 값(FID-50K)을 보고한다.
+## 3. 텍스트 조건과 영상 확장
 
-Patch 크기를 줄이면 token이 늘어 계산량은 크게 늘지만, 모든 patch가 같은 가중치를 쓰므로 파라미터 수는 거의 그대로다.
-원논문은 두 설계의 계산 비용을 denoiser 한 번에 드는 부동소수점 연산 수로 비교하고, 10억 회를 1 Gflops로 적는다.
-원논문은 depth와 width가 다른 네 구성(S, B, L, XL)과 세 patch 크기(8, 4, 2)를 조합해 DiT 12개를 같은 조건으로 학습했다.
-이름의 숫자가 patch 크기다.
-예를 들어 DiT-XL/2는 가장 큰 XL 구성에 $p=2$를 쓴 모델이다.
-같은 크기의 모델에서 patch를 줄이거나 같은 patch 크기에서 모델을 키우면, 대체로 Gflops가 늘면서 FID가 낮아졌다.
-
-<Callout type="example">
-다음은 원논문이 보고한 값 일부다.
-모두 ImageNet $256\times256$에서 40만 step 학습한 뒤, classifier-free guidance(CFG) 없이 잰 FID-50K다.
-이 해상도에서는 latent가 $32\times32\times4$여서, $p=2$일 때 token이 256개다.
-
-| 모델 | 파라미터 수 | Gflops | FID-50K |
-|---|---|---|---|
-| DiT-XL/8 | 676M | 7.4 | 106.41 |
-| DiT-XL/4 | 675M | 29.1 | 43.01 |
-| DiT-XL/2 | 675M | 118.6 | 19.47 |
-| DiT-S/2 | 33M | 6.1 | 68.40 |
-| DiT-B/4 | 130M | 5.6 | 68.38 |
-
-XL 세 모델은 파라미터 수가 거의 같지만, patch를 줄여 Gflops가 늘수록 FID가 106에서 19로 내려간다.
-반대로 DiT-S/2와 DiT-B/4는 파라미터 수가 약 4배 차이 나도 Gflops가 비슷하고 FID도 거의 같다.
-이 비교에서는 파라미터 수만 보는 것보다 patch 크기에 따른 연산량까지 보는 편이 관측한 FID 차이를 더 잘 설명한다.
-</Callout>
-
-이 분석에서 가장 Gflops가 큰 DiT-XL/2를 700만 step까지 학습하자, ImageNet $256\times256$ class 조건 생성에서 FID-50K가 CFG 없이 9.62, CFG scale 1.5에서 2.27이었다.
-같은 평가에서 latent U-Net인 LDM-4는 CFG scale 1.5에서 3.60을 기록했다.
-Denoiser를 한 번 실행하는 연산량은 DiT-XL/2가 118.6 Gflops, LDM-4가 103.6 Gflops였다.
-이미지 한 장을 만드는 전체 비용을 구하려면 여기에 sampler의 호출 횟수와 decoder 실행 비용도 반영해야 한다.
-
-## 4. 텍스트 조건과 영상 확장
-
-### 4-1. 텍스트와 이미지 token의 결합
+### 3-1. 텍스트와 이미지 token의 결합
 
 원래 DiT는 class label 하나를 조건 벡터로 받는다.
 텍스트 prompt처럼 여러 token으로 된 조건을 넣으려면 조건을 주는 방식을 다시 정해야 한다.
@@ -232,7 +229,7 @@ $t=0.5$에서의 점은 $0.5\times2+0.5\times(-1)=0.5$이고, 속도는 $-1-2=-3
 그래서 생성 경로는 완전한 직선이 아니고, sampler는 여러 걸음으로 나누어 간다.
 </Callout>
 
-### 4-2. Spacetime patch와 Sora
+### 3-2. Spacetime patch와 Sora
 
 영상에는 가로·세로뿐 아니라 시간축이 있다.
 이미지 patch가 공간의 조각이라면, spacetime patch는 시간과 공간에 걸친 latent의 조각이다.
