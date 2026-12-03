@@ -216,19 +216,29 @@ Transformer block(아래 표의 Tr)은 self-attention, cross-attention, feed-for
 
 ### 2-3. 학습
 
-학습에서 가중치가 바뀌는 것은 U-Net뿐이고, VAE와 text encoder는 고정한다.
+앞에서 본 것처럼 latent diffusion은 두 단계로 학습한다.
+첫 단계에서 VAE를 복원 손실과 KL penalty로 학습하고, 둘째 단계에서 그 VAE를 고정한 채 U-Net을 학습한다.
+여기서 보는 것은 둘째 단계인 U-Net의 학습이다.
+Text encoder도 이미 학습된 CLIP에서 가져와 고정하므로, 이 단계에서 가중치가 바뀌는 것은 U-Net뿐이다.
 학습의 한 step은 다음 차례로 진행된다.
 
-1. VAE encoder가 학습 이미지 $x$ ($512\times512\times3$)를 latent $z_0$ ($64\times64\times4$)로 바꾼다.
-2. Text encoder가 이미지의 설명문을 text encoding $c$ ($77\times768$)로 바꾼다. 열 번에 한 번꼴로 설명문을 지우고 넣는다.
+1. VAE encoder가 학습 이미지 $x$ ($512\times512\times3$)를 latent ($64\times64\times4$)로 바꾸고, 여기에 0.18215를 곱한 것을 $z_0$로 쓴다.
+2. Text encoder가 이미지의 설명문을 text encoding $c$ ($77\times768$)로 바꾼다. 이때 열 번에 한 번꼴로는 설명문을 비운 채로 넣는다.
 3. 1부터 1,000 사이에서 시간 $t$를 하나 뽑고, noise $\epsilon$ ($64\times64\times4$)을 표준 Gaussian에서 뽑는다.
 4. $z_t=\sqrt{\bar\alpha_t}z_0+\sqrt{1-\bar\alpha_t}\epsilon$ ($64\times64\times4$)을 만든다.
 5. U-Net이 $z_t$, $t$, $c$를 받아 noise 예측 $\epsilon_\theta(z_t,t,c)$ ($64\times64\times4$)를 낸다.
 6. 예측과 $\epsilon$의 차이의 제곱을 16,384개 원소에 대해 평균한 것이 손실이고, 이 손실로 U-Net의 가중치를 갱신한다.
 
-2번에서 설명문을 지우는 것은 classifier-free guidance(CFG)를 쓰기 위해서다.
+2번에서 설명문을 비우는 것은 classifier-free guidance(CFG)를 쓰기 위해서다.
 같은 U-Net이 조건이 있는 예측과 조건이 없는 예측을 모두 배운다.
 U-Net은 한 step에 한 번만 호출하고, sampler는 학습에 쓰이지 않는다.
+
+1번에서 곱하는 0.18215는 latent의 크기를 noise의 크기에 맞추는 값이다.
+VAE를 학습할 때 KL penalty를 아주 약하게 걸기 때문에, encoder가 내는 latent는 표준편차가 1이 아니라 5.5쯤 된다.
+그런데 4번에서 섞는 noise는 표준편차가 1이고, $\bar\alpha_t$의 schedule도 데이터의 크기가 그와 비슷하다고 보고 정한 것이다.
+Latent가 그보다 훨씬 크면 같은 시간 $t$에서도 noise가 덜 섞인 셈이 되어, 마지막 시간에도 원본이 꽤 남는다.
+그래서 표준편차의 역수인 0.18215를 곱해 latent의 표준편차를 1 근처로 맞춘다.
+이 값은 학습되는 가중치가 아니라 U-Net 학습을 시작할 때 한 번 재어 고정한 수다.
 
 ### 2-4. 생성
 
@@ -241,7 +251,7 @@ U-Net은 한 step에 한 번만 호출하고, sampler는 학습에 쓰이지 않
 4. 두 예측을 $\epsilon_{\mathrm{cfg}}=\epsilon_u+s(\epsilon_c-\epsilon_u)$ ($64\times64\times4$)로 결합한다.
 5. Sampler가 현재 latent와 $\epsilon_{\mathrm{cfg}}$로 다음 latent ($64\times64\times4$)를 계산한다.
 6. 3번부터 5번까지를 정해 둔 걸음 수만큼 되풀이해 $z_0$ ($64\times64\times4$)를 얻는다.
-7. VAE decoder가 $z_0$를 이미지 ($512\times512\times3$)로 바꾼다.
+7. $z_0$를 0.18215로 나눈 뒤 VAE decoder에 넣어 이미지 ($512\times512\times3$)를 얻는다.
 
 걸음 수가 50이면 U-Net을 100번 호출하고, text encoder와 VAE decoder는 한 번씩만 호출한다.
 되풀이하는 계산이 모두 $64\times64\times4$ 크기에서 이루어지는 것이 latent diffusion이 비용을 줄이는 방식이다.
