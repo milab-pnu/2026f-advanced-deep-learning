@@ -211,13 +211,13 @@ $t_k$에서 $t_{k-1}$로 가는 step 하나는 다음과 같다.
 Mask predictor는 모두 $N$번 실행되고, 끝난 뒤에는 EOS 뒤의 token을 버린다.
 
 Forward 과정을 그대로 뒤집으면 되돌릴 자리는 무작위로 골라야 한다.
-**LLaDA는 그 대신 예측 확률이 낮은 자리부터 되돌리고, 이를 low-confidence remasking이라 한다.**
+**LLaDA는 그 대신 예측 확률이 낮은 자리부터 `[MASK]`로 되돌렸다. 이를 low-confidence remasking이라 한다.**
 $L'=8$, $N=4$인 예는 아래 그림과 같다.
 
 한 step에 두 자리씩 채워지고, 채워지는 순서는 왼쪽부터가 아니다.
 Mask predictor는 step마다 이미 채워진 token을 문맥으로 읽고 남은 자리를 다시 예측한다.
 원논문의 실험에서 low-confidence remasking은 무작위 remasking보다 일관되게 좋았다.
-저자들은 이 방법이 **AR 모델의 annealed sampling처럼 생성 문장의 다양성을 줄여 정확도를 높인다는 가설을 제시**했다.
+저자들은 이 방법이 **AR 모델의 annealed sampling처럼 생성 문장의 다양성을 줄여 정확도를 높인다는 가설을 제시**했다.<Sidenote>원논문은 annealed sampling을 따로 정의하지 않고 GPT-3와 [nucleus sampling](https://arxiv.org/abs/1904.09751) 논문을 인용한다. Temperature를 낮추거나 확률이 높은 token만 남기고 뽑는 것처럼, AR 모델이 확률이 낮은 token을 덜 뽑게 하는 방법을 가리킨다.</Sidenote>
 
 $N$을 줄이면 빨라지고 품질은 떨어지므로, $N$으로 속도와 품질을 맞바꿀 수 있다.
 $L'$은 결과에 큰 영향을 주지 않았다고 보고했다.
@@ -412,84 +412,22 @@ $L'$은 결과에 큰 영향을 주지 않았다고 보고했다.
 <figcaption>L' = 8, N = 4인 생성. 파란 칸은 그 step에서 남기는 예측이고, 점선 칸은 다시 [MASK]로 되돌리는 예측이다. Prompt는 step마다 응답과 함께 mask predictor에 들어간다.</figcaption>
 </figure>
 
-같은 mask predictor로 다른 순서의 생성도 할 수 있다.
-추가 학습은 필요 없다.
-
-| Sampling 방법 | 채우는 순서 |
-|---|---|
-| Autoregressive | 왼쪽부터 한 token씩 |
-| Block diffusion[^bd3] | 왼쪽 block부터, block 안에서는 위의 reverse 과정 |
-| Block diffusion LLaDA | Block diffusion과 같되 응답 길이를 고정 |
-| Pure diffusion | 응답 전체에서 위의 reverse 과정 |
-
+같은 mask predictor로 다른 순서의 생성도 할 수 있고, 추가 학습은 필요 없다.
+위 그림의 여덟 token 문장을 block 길이 4로 생성한다면 다음과 같다.
+Block 안에서 채우는 순서는 왼쪽부터가 아니고, low-confidence remasking으로 정한다.
 전체 성능은 pure diffusion이 가장 좋았고, 원논문의 주 결과는 모두 pure diffusion과 low-confidence remasking으로 얻었다.
-예외는 Instruct 모델의 GSM8K와 Math다.
-SFT 데이터에 길이를 맞추려고 넣은 EOS가 많아서, pure diffusion으로 생성하면 EOS의 비율이 높아지고 응답이 지나치게 짧아진다.
-Block diffusion LLaDA로 바꾸면 두 benchmark의 성능이 올랐다.
-Pure diffusion을 쓸 때는 일부 benchmark에서 EOS의 confidence를 0으로 두어 EOS의 비율을 낮췄다.
+
+| Sampling 방법 | 시작 | 채우는 순서 |
+|---|---|---|
+| Autoregressive | Prompt 뒤에 `[MASK]` 1개 | `[MASK]`를 `나는`으로 채우고 `[MASK]`를 새로 붙여 `오늘`을 채우는 식으로 왼쪽부터 한 token씩. EOS가 나오면 멈춤 |
+| Block diffusion[^bd3] | Prompt 뒤에 `[MASK]` 4개 | 앞 block `나는 오늘 친구와 함께`를 reverse 과정으로 채운 뒤, `[MASK]` 4개를 새로 붙여 뒤 block을 채움. EOS가 나오면 멈춤 |
+| Block diffusion LLaDA | Prompt 뒤에 `[MASK]` 8개 | 길이는 8로 고정하고, 앞 block 4자리를 reverse 과정으로 다 채운 뒤 뒤 block 4자리를 채움 |
+| Pure diffusion | Prompt 뒤에 `[MASK]` 8개 | 위 그림처럼 8자리 전체에서 reverse 과정 |
 
 Classifier-free guidance(CFG)도 쓸 수 있다.
 Prompt를 넣은 예측과, prompt를 같은 길이의 `[MASK]` 열 $m$으로 바꾼 예측을 함께 쓴다.
 
-$$
-\tilde p_\theta(r_0\mid p_0,r_t)\propto
-\frac{p_\theta(r_0\mid p_0,r_t)^{1+w}}{p_\theta(r_0\mid m,r_t)^{w}}.
-$$
-
-$w$가 클수록 prompt를 더 강하게 따른다.
-CFG는 benchmark 여섯 개에서 모두 성능을 올렸지만, AR 모델과 같은 조건으로 비교하려고 주 결과에는 쓰지 않았다.
-
-### 1-5. 실험 결과
-
-- **규모에 따른 성능**: 같은 데이터로 학습한 AR 모델과 비교하면, 사전학습의 계산량이 늘수록 LLaDA의 성능도 AR 모델과 비슷하게 올랐다.
-- **Benchmark**: 사전학습만 한 LLaDA 8B Base는 LLaMA2 7B Base보다 거의 모든 task에서 높았고, LLaMA3 8B Base와는 task에 따라 앞서거나 뒤졌다. SFT만 한 LLaDA 8B Instruct는 SFT와 강화학습을 한 LLaMA3 8B Instruct에 조금 뒤졌다.
-- **Reversal**: AR 모델은 "A는 B다"로 학습한 내용을 "B는 A다"의 방향으로 묻면 잘 답하지 못하고, 이를 reversal curse라 한다.[^reversal] 시의 한 구절을 주고 다음 구절을 쓰게 하면 GPT-4o와 Qwen2.5가 LLaDA보다 훨씬 높지만, 앞 구절을 쓰게 하면 LLaDA가 가장 높았다.
-- **속도**: KV cache를 쓴 LLaMA3 8B와 비교해, 수학 task에서는 비슷한 성능에서 초당 생성 token 수가 더 많았고 코드 task에서는 비슷하거나 뒤졌다.
-
-### 1-6. 한계
-
-- 응답 길이를 미리 정해야 한다.
-- KV cache 같은 추론 최적화를 쓰지 않았다.
-- 강화학습으로 하는 alignment를 하지 않았다.
-
-## 2. iLLaDA
-
-Improved LLaDA(iLLaDA)는 LLaDA의 저자들이 낸 후속 모델이다.[^illada]
-Forward 과정과 손실은 LLaDA와 같고, 학습 규모와 SFT의 형식, 생성 방식을 바꿨다.
-
-| | LLaDA 8B | iLLaDA 8B |
-|---|---|---|
-| 사전학습 데이터 | 2.3조 token | 12조 token |
-| 사전학습의 최대 길이 $L$ | 4,096 | 8,192 |
-| Attention | Multi-head attention | Grouped-query attention |
-| SFT 데이터 | 450만 쌍, 3 epoch | 250억 token, 12 epoch |
-| SFT에서 가리는 범위 | 응답 | Prompt, 응답, EOS 모두 |
-| SFT의 EOS | 짧은 응답 뒤에 여러 개를 채움 | 예제마다 하나 |
-| 응답 길이 | 미리 정함 | `[MASK]` block을 붙여 가다 EOS에서 멈춤 |
-
-### 2-1. 구조와 학습
-
-iLLaDA는 grouped-query attention을 쓴다.
-원논문은 KV cache와 비슷한 방법을 diffusion 언어 모델에 맞게 고친 연구들이 나왔고, 그런 구현에서는 grouped-query attention이 저장하는 key와 value의 메모리를 줄인다고 설명한다.[^dkv]
-파라미터 수를 줄이려고 입력 embedding과 출력층의 가중치도 공유한다.
-
-SFT는 사전학습과 같은 방식으로 한다.
-Instruction 예제마다 prompt, 응답, EOS 하나를 차례로 잇고, 모든 예제를 이어 붙인 corpus에서 8,192 token짜리 sequence를 잘라 낸다.
-이 sequence 전체에 확률 $t$의 mask를 적용하므로 prompt와 응답, EOS가 모두 가려질 수 있다.
-LLaDA처럼 EOS를 여러 개 채우지 않으므로, EOS는 응답이 끝나는 자리에만 나온다.
-
-### 2-2. 가변 길이 생성
-
-iLLaDA는 응답 길이를 미리 정하지 않는다.
-
-1. Prompt 뒤에 `[MASK]` block 하나를 붙인다.
-2. Block 안에서 LLaDA와 같은 low-confidence remasking으로 token을 채운다.
-3. Block을 다 채웠을 때 EOS나 다른 stop token이 있으면 멈춘다.
-4. 없으면 새 `[MASK]` block을 붙이고 2번으로 돌아간다. 최대 생성 길이에 닿으면 멈춘다.
-
-위의 SFT 형식에서는 EOS가 응답의 끝에만 있으므로, block을 붙여 가다 EOS에서 멈추는 생성과 맞는다.
-
-## 3. Autoregressive LLM vs. Diffusion LLM
+## 2. Autoregressive LLM vs. Diffusion LLM
 
 길이 $L$인 token sequence의 $i$번째 token을 $x^i$라 하자.
 Autoregressive(AR) 모델은 앞서 나온 token을 바탕으로 다음 token을 예측한다.
