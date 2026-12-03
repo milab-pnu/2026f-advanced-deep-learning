@@ -6,14 +6,14 @@ order: 2
 
 import consistencyTrajectories from "./assets/week11-consistency-trajectories.png";
 
-Reflow는 생성 궤적을 곧게 펴서 적은 단계로 이동하게 한다.
+Reflow는 생성 궤적을 곧게 펴서 적은 step으로 이동하게 한다.
 그래도 현재 위치의 velocity만으로는 휘어진 궤적의 끝을 한 번에 찾기 어렵다.
 Consistency model은 궤적 위의 어느 점을 입력해도 그 궤적의 **데이터 끝점**을 바로 예측하는 함수를 학습한다.[^survey]
 여기서는 시간을 생성 방향으로 재어 $t=0$이 noise, $t=1$이 데이터다.
 
-## 1. 한 단계 생성의 오차
+## 1. 한 step 생성의 오차
 
-### 1-1. Euler 한 단계와 정확한 끝점
+### 1-1. Euler 한 step과 정확한 끝점
 
 상미분방정식(ordinary differential equation, ODE)을 수치적으로 푸는 solver는 모델이 예측한 velocity로 다음 위치를 계산한다.
 궤적을 따라 velocity가 달라지면 시작점의 예측만으로는 먼 시점의 위치를 정확히 계산하기 어렵다.
@@ -27,7 +27,7 @@ Stable Diffusion 2.1 Base로 LAION-Aesthetics-6+의 512×512 이미지를 생성
 모든 시점의 분포가 Gaussian이므로, 이 표본이 같은 순위를 유지하려면 어느 시점에서나 그때의 평균보다 한 표준편차 아래에 있어야 한다.
 따라서 $t=0.5$에서는 $1.5-\sqrt{0.3125}\approx0.941$, 끝에서는 $3-0.5=2.5$에 있다.
 일반적인 초기값 $z$의 궤적도 같은 이유로 $3t+\sigma_t z$다.
-반면 $t=0$에서의 순간 velocity는 $3-z$여서, Euler 한 단계는 모든 $z$를 $z+(3-z)=3$으로 보낸다.
+반면 $t=0$에서의 순간 velocity는 $3-z$여서, Euler 한 step은 모든 $z$를 $z+(3-z)=3$으로 보낸다.
 </Callout>
 
 ### 1-2. 궤적의 직선화와 끝점 예측
@@ -36,26 +36,29 @@ Reflow는 궤적 자체를 펴서 적은 step의 오차를 줄인다.
 대신 학습한 모델로 ODE를 끝까지 풀어 (noise, 이미지) 쌍을 대량으로 만들고, 그 쌍으로 다시 학습해야 한다.
 InstaFlow는 Stable Diffusion의 생성 궤적을 reflow로 편 뒤, 한 번의 호출로 끝점에 도달하도록 모델을 다시 학습했다.[^instaflow]
 
-많은 단계를 거치는 모델(teacher)의 계산 결과를 적은 단계로 재현하는 모델(student)에 가르치는 방법이 distillation이다.
+많은 step을 거치는 모델(teacher)의 계산 결과를 적은 step으로 재현하는 모델(student)에 가르치는 방법이 distillation이다.
 Student가 teacher의 구조와 가중치를 그대로 물려받더라도, 표본 하나를 만들 때 모델을 덜 호출하면 생성 비용이 줄어든다.
 
-## 2. Progressive distillation의 단계 축소
+## 2. Progressive distillation의 step 축소
 
-Progressive distillation에서는 teacher가 두 단계에 걸쳐 도달하는 점을 student가 한 단계에 예측한다.[^pd]
+Progressive distillation에서는 teacher가 두 step에 걸쳐 도달하는 점을 student가 한 step에 예측한다.[^pd]
 Student를 teacher의 복사본으로 초기화한다.
 Student가 생성할 때 방문할 시간 격자에서 $t$를 고르고, 학습 데이터에 그 시점의 noise를 섞어 $x_t$를 만든다.
 Teacher는 결정론적 DDIM으로 $x_t$에서 시간 간격 $\Delta$로 두 번 이동해 $x_{t+2\Delta}$에 도착한다.
-Student는 간격 $2\Delta$의 한 단계로 같은 $x_{t+2\Delta}$에 도착하도록 학습한다.
-실제 구현은 DDIM의 한 단계를 거꾸로 풀어, student가 그 점에 도착하려면 내야 할 예측값을 손실의 목표로 삼는다.
-[텍사스대 CS391L 강의 그림](https://utcs-ml-course.github.io/assets/lectures/Score%20Matching%20%26%20Diffusion%20Models.pdf#page=64)에서 각 열을 위에서 아래로 따라가면 같은 noise에서 출발하는 샘플러가 보인다.
-초록 화살표는 한 번의 갱신이고, 노란 화살표는 한 모델이 다음 모델을 가르치는 과정이다.
-가운데 열은 첫 라운드에서는 두 단계로 생성하는 student이고, 다음 라운드에서는 한 단계로 생성할 모델을 가르치는 teacher다.
+Student는 간격 $2\Delta$의 한 step으로 같은 $x_{t+2\Delta}$에 도착하도록 학습한다.
+실제 구현은 DDIM의 한 step을 거꾸로 풀어, student가 그 점에 도착하려면 내야 할 예측값을 손실의 목표로 삼는다.
+
+이 학습 한 번을 라운드라 하자.
+한 라운드가 끝나면 student는 teacher의 절반 step으로 같은 결과를 낸다.
+이 student를 다음 라운드의 teacher로 삼아 같은 절차를 되풀이한다.
+8 step teacher에서 시작하면 세 라운드를 거쳐 4 step, 2 step, 1 step 모델을 차례로 얻는다.
 
 같은 $x_t$에서도 원래의 깨끗한 데이터는 여러 값이 가능하다.
 여기서 student가 맞추는 학습 표적은 $x_t$를 고정하면 teacher가 두 번 갱신한 결과 하나로 정해진다.
 
 CIFAR-10에서는 8192 step teacher에서 시작해 4 step까지 줄여 FID 3.0을 얻었고, 전체 distillation 비용은 원래 모델의 학습 비용을 넘지 않았다.
-다만 호출 횟수를 절반으로 줄일 때마다 다시 학습해야 하고, 이 실험에서는 1~2단계까지 줄였을 때 품질이 빠르게 떨어졌다.
+다만 호출 횟수를 절반으로 줄일 때마다 다시 학습해야 하고, 이 실험에서는 1~2 step까지 줄였을 때 품질이 빠르게 떨어졌다.
+
 Noise를 예측하는 모델에서는 입력 $x_t=a_ty+b_tz$에서 예측한 noise 성분을 빼고 신호 계수 $a_t$로 나누어 원본 추정값을 계산한다.
 이 논문의 시작점은 순수한 noise여서 $a_t=0$이다.
 따라서 출발점에서는 noise 예측을 이 방식으로 원본 추정값으로 바꿀 수 없다.
@@ -63,8 +66,8 @@ Noise를 예측하는 모델에서는 입력 $x_t=a_ty+b_tz$에서 예측한 noi
 
 ## 3. Consistency model의 끝점 예측
 
-Progressive distillation은 1 step 모델을 얻기까지 단계 수를 절반씩 줄이는 라운드를 여러 번 거친다.
-Consistency model은 이런 단계 없이, 궤적 위의 어느 점에서든 그 궤적의 끝점으로 바로 가는 함수를 배운다.[^cm]
+Progressive distillation은 1 step 모델을 얻기까지 step 수를 절반씩 줄이는 라운드를 여러 번 거친다.
+Consistency model은 이런 라운드 없이, 궤적 위의 어느 점에서든 그 궤적의 끝점으로 바로 가는 함수를 배운다.[^cm]
 
 ### 3-1. Self-consistency와 경계 조건
 
@@ -84,7 +87,7 @@ $$
 <Figure
   src={consistencyTrajectories.src}
   alt="초록색 PF-ODE 곡선들이 왼쪽 데이터에서 오른쪽 noise로 이어진다. 한 곡선 위의 세 점에서 나온 붉은 화살표가 모두 그 곡선의 왼쪽 끝점으로 향한다."
-  caption="초록 곡선은 PF-ODE의 궤적이고, 붉은 화살표는 세 입력 각각에서 consistency function을 한 번 적용한 결과다. 원논문의 초록 화살표는 오른쪽(잡음)으로 향한다. 이 노트에서는 오른쪽 잡음에서 왼쪽 데이터로 갈 때 시간이 0에서 1로 증가하므로, 그림 왼쪽의 x₀가 본문의 x₁이다."
+  caption="초록 곡선은 PF-ODE의 궤적이고, 붉은 화살표는 세 입력 각각에서 consistency function을 한 번 적용한 결과다. 원논문의 초록 화살표는 오른쪽(noise)으로 향한다. 이 노트에서는 오른쪽 noise에서 왼쪽 데이터로 갈 때 시간이 0에서 1로 증가하므로, 그림 왼쪽의 x₀가 본문의 x₁이다."
   source="Song et al. (2023), Figure 2 · CC BY 4.0"
 />
 
@@ -129,10 +132,10 @@ $t=1$에서는 $F_\theta$가 무엇을 내든 $f_\theta(x,1)=x$다.
 이 구조는 diffusion model에서도 쓰이므로 사전학습한 신경망을 가져와 초기화하기 쉽다.
 
 이 노트의 직선 경로 표기에서는 $c_{\mathrm{skip}}(t)=1$, $c_{\mathrm{out}}(t)=1-t$가 이 조건을 만족하는 간단한 선택이다.
-그러면 $f_\theta(x_t,t)=x_t+(1-t)F_\theta(x_t,t)$이고, $F_\theta$에 flow matching의 velocity 모델을 넣으면 남은 구간을 Euler 한 단계로 건너뛴 값이 된다.
+그러면 $f_\theta(x_t,t)=x_t+(1-t)F_\theta(x_t,t)$이고, $F_\theta$에 flow matching의 velocity 모델을 넣으면 남은 구간을 Euler 한 step으로 건너뛴 값이 된다.
 이 계수 선택에서 $t<1$일 때 $F_\theta$가 배워야 하는 값은 $(x_1-x_t)/(1-t)$, 즉 $t$부터 1까지 궤적을 따라 평균한 velocity다.
 앞의 가상 예에서 $t=0.5$의 점 $0.941$의 순간 velocity는 3.67이지만, 끝점 2.5로 가는 평균 velocity는 $(2.5-0.941)/0.5=3.12$다.
-순간 velocity로 한 단계를 가면 궤적이 휘는 만큼 끝점을 지나치고, 평균 velocity로 가면 끝점에 정확히 도착한다.
+순간 velocity로 한 step을 가면 궤적이 휘는 만큼 끝점을 지나치고, 평균 velocity로 가면 끝점에 정확히 도착한다.
 
 </Details>
 
@@ -140,9 +143,9 @@ $t=1$에서는 $F_\theta$가 무엇을 내든 $f_\theta(x,1)=x$다.
 
 **Consistency distillation**(CD)은 사전학습한 teacher의 ODE를 짧게 풀어 같은 궤적 위의 이웃점을 근사한다.
 여기서는 teacher를 velocity 모델 $v_\psi$로 쓰고, 그 가중치 $\psi$는 학습 내내 고정한다.
-데이터 $y$와 noise $z$로 $x_t=(1-t)z+ty$를 만들고, teacher의 ODE를 solver 한 단계로 풀어 조금 더 데이터 쪽의 점 $\hat x_{t'}$($t'=t+\Delta$)을 얻는다.
+데이터 $y$와 noise $z$로 $x_t=(1-t)z+ty$를 만들고, teacher의 ODE를 solver 한 step으로 풀어 조금 더 데이터 쪽의 점 $\hat x_{t'}$($t'=t+\Delta$)을 얻는다.
 Solver가 Euler라면 $\hat x_{t'}=x_t+\Delta\,v_\psi(x_t,t)$다.
-원논문에서는 사전학습한 diffusion model의 score로 PF-ODE를 한 단계 푼다.
+원논문에서는 사전학습한 diffusion model의 score로 PF-ODE를 한 step 푼다.
 이제 student $f_\theta$는 원래 점에서 끝점을 예측하고, target network $f_{\theta^-}$는 teacher가 구한 이웃점에서 끝점을 예측한다.
 
 $$
@@ -152,8 +155,6 @@ $$
 $d$는 두 이미지의 거리로, 제곱 오차나 사전학습한 신경망의 특징 차이로 재는 지각 거리 LPIPS(learned perceptual image patch similarity)를 쓴다.
 손실의 gradient로 갱신하는 가중치는 student의 $\theta$뿐이다.
 Target의 예측은 이번 갱신의 정답으로 고정하고, 다음 갱신에 쓸 $\theta^-$는 student 가중치의 지수 이동 평균(exponential moving average, EMA)으로 갱신한다.
-[MIT 6.S978 강의의 distillation 도식](https://mit-6s978.github.io/assets/pdfs/CM_lecture.pdf#page=23)에서는 아래쪽 초록 화살표 하나가 고정한 teacher로 계산한 이웃점까지의 이동이다.
-그 화살표의 양 끝에서 위쪽 빨간 화살표를 하나씩 따라가면, 손실이 비교하는 두 끝점 예측을 찾을 수 있다.
 
 데이터 끝점에 바로 이웃한 입력을 학습할 때 목표는 경계 조건으로 이미 정해져 있다.
 그 점의 예측이 정확해지면 한 칸 더 먼 점에도 더 좋은 목표를 제공한다.
@@ -176,7 +177,7 @@ $$
 $y-z$는 한 쌍의 조건부 velocity이고, CD의 teacher가 근사하는 주변 velocity는 같은 $x_t$를 지나는 조건부 velocity들의 평균이다.
 따라서 CT의 두 입력은 같은 noise를 공유하지만 일반적으로 같은 생성 ODE 궤적 위에 있지는 않다.
 원논문에서는 $x_\sigma=y+\sigma z$의 이웃한 두 noise 수준에서 출력을 맞췄다.
-[같은 강의의 consistency training 목적식](https://mit-6s978.github.io/assets/pdfs/CM_lecture.pdf#page=31)에서 두 입력 식을 비교하면 데이터와 noise 표본은 그대로이고 noise에 곱한 계수만 달라진다.
+두 입력에서 데이터와 noise 표본은 그대로이고 noise에 곱한 계수만 다르다.
 정확한 score와 Euler step 등 논문의 가정 아래에서는 noise 간격을 줄일 때 CD 손실과 CT 손실의 차이가 간격보다 빠르게 작아진다.
 그래도 처음 제안된 CT의 CIFAR-10 1 step FID는 8.70으로 CD보다 나빴다.
 
@@ -188,9 +189,9 @@ Improved consistency training(iCT)은 먼저 EMA target network를 문제 삼았
 iCT는 또 거리를 pseudo-Huber 손실로 바꾸고, noise 수준을 lognormal 분포로 뽑고, 학습이 진행될수록 시점 간격을 좁혔다.
 더 깊은 모델인 iCT-deep은 teacher 없이 CIFAR-10 1 step FID 2.51, ImageNet 64×64 3.25를 얻어 CD 결과를 앞섰다.
 
-### 3-4. 끝점 예측을 여러 번 사용하는 샘플링
+### 3-4. 끝점 예측을 여러 번 쓰는 sampling
 
-Consistency model은 한 단계로 생성하지만, 계산을 더 써서 품질을 높일 수도 있다.
+Consistency model은 한 step으로 생성하지만, 계산을 더 써서 품질을 높일 수도 있다.
 먼저 $f_\theta(z,0)$으로 끝점을 추정한다.
 그 추정에 새 noise $z'$를 섞어 중간 시점 $\tau$의 점 $(1-\tau)z'+\tau f_\theta(z,0)$을 만들고, 다시 $f_\theta$로 끝점을 추정한다.
 이렇게 noise를 다시 넣고 끝점으로 건너뛰기를 반복하면, 반복마다 모델 호출이 하나씩 늘어난다.
@@ -201,9 +202,9 @@ LCM은 classifier-free guidance(CFG)로 조건부와 무조건부 예측을 결�
 Student는 guidance scale을 입력으로 받아 그 궤적의 끝점을 바로 낸다.
 그래서 생성할 때 조건부 예측과 무조건부 예측을 따로 구하지 않는다.
 또 Stable Diffusion의 시간 단계는 1,000개라 바로 이웃한 두 점은 너무 가깝고 손실이 작아 학습이 느리다.
-LCM 학습에서는 teacher가 DDIM 한 단계로 시간 격자 20칸을 건너뛴 위치를 구해 두 끝의 출력을 맞췄다.
+LCM 학습에서는 teacher가 DDIM 한 step으로 시간 격자 20칸을 건너뛴 위치를 구해 두 끝의 출력을 맞췄다.
 LAION-Aesthetics-6+에서 512×512 이미지를 생성한 실험을 보자.
-Guidance scale을 $\omega=8$로 두고 네 단계로 생성했을 때, Stable Diffusion 2.1 Base의 예측을 DPM-Solver++로 푼 결과는 FID 18.43, LCM의 결과는 11.10이었다.
+Guidance scale을 $\omega=8$로 두고 네 step으로 생성했을 때, Stable Diffusion 2.1 Base의 예측을 DPM-Solver++로 푼 결과는 FID 18.43, LCM의 결과는 11.10이었다.
 
 ## 4. 끝점 예측과 분포 일치
 
@@ -213,8 +214,8 @@ Consistency distillation에서는 두 입력이 같은 생성 궤적 위에 있�
 
 Distribution matching distillation(DMD)은 student가 만든 이미지에 noise를 더한 뒤 같은 위치에서 두 score를 비교한다.[^dmd]
 고정한 teacher는 데이터 쪽 score를 추정하고, 따로 학습하는 diffusion model은 현재 student의 생성 분포 쪽 score를 추정한다.
-Score는 로그 밀도의 기울기다.
-따라서 데이터 쪽 score에서 student 쪽 score를 빼면, student 밀도에 대한 데이터 밀도의 비가 커지는 방향을 얻는다.
+Score는 log density의 기울기다.
+따라서 데이터 쪽 score에서 student 쪽 score를 빼면, student 분포의 density에 대한 데이터 분포의 density의 비가 커지는 방향을 얻는다.
 Student는 자기가 만든 이미지가 이 방향으로 움직이도록 가중치를 갱신한다.
 
 <Callout type="example">

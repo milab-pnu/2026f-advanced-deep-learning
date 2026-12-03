@@ -53,7 +53,7 @@ Independent coupling이면 네 조합이 1/4씩 뽑힌다.
 그림 왼쪽에서 회색 점선은 독립으로 짝지은 직선이고, 파란색과 주황색 곡선은 이 velocity field를 따라간 궤적이다.
 
 <figure class="lecture-figure lecture-figure--wide">
-<svg viewBox="0 0 600 270" role="img" aria-label="본문 예시의 reflow 전후. 왼쪽 패널(reflow 전, 1-rectified flow)에는 왼편 noise 점 z1(위)과 z2(아래), 오른편 데이터 점 y2(위)와 y1(아래)이 있고, 독립으로 짝지은 네 직선이 회색 점선으로 그려져 있다. 그 가운데 z1에서 y1, z2에서 y2로 가는 두 직선은 가운데에서 교차한다. 색 선은 생성 궤적이다. z1 부근의 파란 궤적 중 두 개는 거의 수평이고 두 개는 가로축 가까이 내려갔다가 다시 올라간다. z2 부근의 주황 궤적들은 대칭으로 휘어 y1 부근에 도착한다. z1과 z2에서 각각 나간 검은 점선 화살표는 Euler 한 단계의 이동으로, 둘 다 두 데이터 점의 가운데인 (2, 0)의 × 표시에 떨어진다. 오른쪽 패널(reflow 후, 2-rectified flow)에는 z1에서 y2로 가는 파란 수평선과 z2에서 y1로 가는 주황 수평선만 있고, Euler 한 단계가 끝점과 일치한다." xmlns="http://www.w3.org/2000/svg" font-family="ui-sans-serif, system-ui, sans-serif">
+<svg viewBox="0 0 600 270" role="img" aria-label="본문 예시의 reflow 전후. 왼쪽 패널(reflow 전, 1-rectified flow)에는 왼편 noise 점 z1(위)과 z2(아래), 오른편 데이터 점 y2(위)와 y1(아래)이 있고, 독립으로 짝지은 네 직선이 회색 점선으로 그려져 있다. 그 가운데 z1에서 y1, z2에서 y2로 가는 두 직선은 가운데에서 교차한다. 색 선은 생성 궤적이다. z1 부근의 파란 궤적 중 두 개는 거의 수평이고 두 개는 가로축 가까이 내려갔다가 다시 올라간다. z2 부근의 주황 궤적들은 대칭으로 휘어 y1 부근에 도착한다. z1과 z2에서 각각 나간 검은 점선 화살표는 Euler 한 step의 이동으로, 둘 다 두 데이터 점의 가운데인 (2, 0)의 × 표시에 떨어진다. 오른쪽 패널(reflow 후, 2-rectified flow)에는 z1에서 y2로 가는 파란 수평선과 z2에서 y1로 가는 주황 수평선만 있고, Euler 한 step이 끝점과 일치한다." xmlns="http://www.w3.org/2000/svg" font-family="ui-sans-serif, system-ui, sans-serif">
 <defs>
 <marker id="rf-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0f172a"/></marker>
 </defs>
@@ -79,11 +79,11 @@ Independent coupling이면 네 조합이 1/4씩 뽑힌다.
 <line x1="55" y1="67" x2="251" y2="142" stroke="#0f172a" stroke-width="1.2" stroke-dasharray="2 3" marker-end="url(#rf-arrow)"/>
 <line x1="55" y1="223" x2="251" y2="148" stroke="#0f172a" stroke-width="1.2" stroke-dasharray="2 3" marker-end="url(#rf-arrow)"/>
 <path d="M254,139 L266,151 M266,139 L254,151" stroke="#0f172a" stroke-width="2.2"/>
-<text x="260" y="171" font-size="13" text-anchor="middle" fill="#0f172a">Euler 한 단계</text>
+<text x="260" y="171" font-size="13" text-anchor="middle" fill="#0f172a">Euler 한 step</text>
 <line x1="345" y1="65" x2="555" y2="65" stroke="#2a78d6" stroke-width="2.4"/>
 <line x1="345" y1="225" x2="555" y2="225" stroke="#eb6834" stroke-width="2.4"/>
 <text x="450" y="140" font-size="13" text-anchor="middle" fill="#64748b">velocity가 (2, 0)으로 일정해</text>
-<text x="450" y="158" font-size="13" text-anchor="middle" fill="#64748b">Euler 한 단계가 끝점과 일치</text>
+<text x="450" y="158" font-size="13" text-anchor="middle" fill="#64748b">Euler 한 step이 끝점과 일치</text>
 <g fill="#64748b">
 <circle cx="50" cy="65" r="5"/><circle cx="50" cy="225" r="5"/>
 <circle cx="345" cy="65" r="5"/><circle cx="345" cy="225" r="5"/>
@@ -101,7 +101,7 @@ Independent coupling이면 네 조합이 1/4씩 뽑힌다.
 <text x="155" y="262" font-size="13" text-anchor="middle" fill="#64748b">점선: 독립으로 짝지은 학습 직선 · 색 선: 생성 궤적</text>
 <text x="450" y="262" font-size="13" text-anchor="middle" fill="#64748b">새 쌍 (z₁, y₂), (z₂, y₁)의 직선</text>
 </svg>
-<figcaption>앞의 예시에서 각 점을 표준편차 0.15의 Gaussian으로 두고 ODE를 수치로 풀어 그렸다. 색 선은 각 noise 덩어리에서 출발한 입자 네 개의 궤적이다. 왼쪽에서는 위쪽 덩어리의 아래편에서 출발한 입자가 가로축 가까이에서 방향을 바꾸고, Euler 한 단계는 두 데이터 점의 평균 (2, 0)에 떨어진다. 오른쪽은 덩어리의 중심점끼리 다시 짝지은 이상화된 경우다.</figcaption>
+<figcaption>앞의 예시에서 각 점을 표준편차 0.15의 Gaussian으로 두고 ODE를 수치로 풀어 그렸다. 색 선은 각 noise 덩어리에서 출발한 입자 네 개의 궤적이다. 왼쪽에서는 위쪽 덩어리의 아래편에서 출발한 입자가 가로축 가까이에서 방향을 바꾸고, Euler 한 step은 두 데이터 점의 평균 (2, 0)에 떨어진다. 오른쪽은 덩어리의 중심점끼리 다시 짝지은 이상화된 경우다.</figcaption>
 </figure>
 
 그림 왼쪽에서 $z_1$ 위편에서 출발한 두 궤적은 거의 수평으로 가서 $y_2$ 부근에 도착한다.
@@ -112,16 +112,16 @@ Independent coupling이면 네 조합이 1/4씩 뽑힌다.
 
 ### 1-3. 휜 궤적의 이산화 오차
 
-Euler 방법은 한 단계 동안 velocity가 변하지 않는다고 보고 $x_{t+h}=x_t+h\,v_\theta(x_t,t)$로 이동한다.
-궤적이 등속 직선이면 velocity가 처음부터 끝까지 같으므로 한 단계로도 끝점에 정확히 닿는다.
+Euler 방법은 한 step 동안 velocity가 변하지 않는다고 보고 $x_{t+h}=x_t+h\,v_\theta(x_t,t)$로 이동한다.
+궤적이 등속 직선이면 velocity가 처음부터 끝까지 같으므로 한 step으로도 끝점에 정확히 닿는다.
 궤적이 휘면 step 안에서 velocity가 바뀌고, step이 클수록 그 차이가 오차로 쌓인다.
-Independent coupling에서 $t=0$의 주변 velocity는 데이터의 평균을 향하므로, Euler 한 단계는 정확한 주변 velocity를 써도 모든 noise를 데이터의 평균으로 보낸다.
+Independent coupling에서 $t=0$의 주변 velocity는 데이터의 평균을 향하므로, Euler 한 step은 정확한 주변 velocity를 써도 모든 noise를 데이터의 평균으로 보낸다.
 앞의 그림에서 $z_1$과 $z_2$의 점선 화살표가 모두 $(2,0)$에 떨어지는 것이 그 결과이고, ODE를 끝까지 푼 $z_1$ 중심의 궤적은 $(2,1)$에 도착한다.
 
 실제 이미지에서도 같은 일이 일어난다.
 Rectified flow 원논문은 이렇게 independent coupling으로 처음 학습한 flow를 1-rectified flow라 부른다.
-CIFAR-10에서 이 모델을 작은 허용 오차의 적응형 solver(RK45)로 끝까지 풀면 FID(Fréchet inception distance, 낮을수록 좋음)가 2.58이지만, Euler 한 단계로 풀면 378이다.
-같은 논문에서 diffusion의 probability flow ODE(PF-ODE)를 Euler 한 단계로 풀었을 때도 FID는 451이었다.
+CIFAR-10에서 이 모델을 작은 허용 오차의 적응형 solver(RK45)로 끝까지 풀면 FID(Fréchet inception distance, 낮을수록 좋음)가 2.58이지만, Euler 한 step으로 풀면 378이다.
+같은 논문에서 diffusion의 probability flow ODE(PF-ODE)를 Euler 한 step으로 풀었을 때도 FID는 451이었다.
 
 Stable Diffusion 3(SD3)는 직선 경로로 한 번 학습한 모델도 rectified flow라 부른다.[^sd3]
 이 모델은 끝점 쌍을 새로 만들지 않고, 직선 위의 중간 시점을 더 자주 뽑아 학습한다.
@@ -162,11 +162,9 @@ $$
 
 [원본 그림](https://github.com/lqiang67/rectified-flow/blob/main/assets/rf_toy_illustration.png) · [그림 이용 조건](https://github.com/lqiang67/rectified-flow/blob/main/LICENSE)
 
-[저자 튜토리얼의 교차점 확대도](https://rectifiedflow.github.io/assets/slides/icml_01_02_flowintro.pdf#page=11)에서 가운데 빨간 선이 수평으로 꺾이는 곳은 위아래 방향의 velocity가 평균되어 상쇄되는 구간이다.
-
 앞의 수치 예처럼 위아래 덩어리를 각각 중심점으로 대표하면 새 쌍은 $(z_1,y_2)$와 $(z_2,y_1)$이다.
 두 직선은 높이 1과 $-1$의 수평선이라 교차하지 않는다.
-각 직선 위의 velocity는 처음부터 끝까지 $(2,0)$이고, Euler 한 단계가 $z_1+(2,0)=(2,1)=y_2$로 정확히 끝점에 닿는다.
+각 직선 위의 velocity는 처음부터 끝까지 $(2,0)$이고, Euler 한 step이 $z_1+(2,0)=(2,1)=y_2$로 정확히 끝점에 닿는다.
 
 ### 2-2. 주변 분포 보존과 비용 감소
 
@@ -232,17 +230,17 @@ Reflow가 겨냥하는 것은 특정 비용의 최솟값이 아니라 교차가 
 
 원논문은 CIFAR-10에서 같은 U-Net 구조로 reflow를 반복해 비교했다.
 아래 표는 그 결과(FID, 낮을수록 좋음)를 옮긴 것이다.
-마지막 열의 괄호 안은 모델 평가 횟수 NFE(number of function evaluations)다.
+마지막 열의 괄호 안은 신경망을 호출한 횟수 NFE(number of function evaluations)다.
 Distillation 열은 각 모델이 만든 쌍 $(z,\hat y)$를 놓고, 한 번의 호출 $z+v_\theta(z,0)$이 $\hat y$에 가까워지도록 미세조정한 결과다.
 
-| 모델 | Euler 한 단계 | 한 단계 + distillation | RK45 전체 풀이 (NFE) |
+| 모델 | Euler 한 step | 한 step + distillation | RK45 전체 풀이 (NFE) |
 |---|---|---|---|
 | 1-rectified flow | 378 | 6.18 | 2.58 (127) |
 | 2-rectified flow | 12.21 | 4.85 | 3.36 (110) |
 | 3-rectified flow | 8.15 | 5.21 | 3.96 (104) |
 | Diffusion PF-ODE (VP 경로) | 451 | 16.23 | 3.93 (140) |
 
-표에서 reflow의 효과가 가장 큰 곳은 Euler 한 단계 열이다.
+표에서 reflow의 효과가 가장 큰 곳은 Euler 한 step 열이다.
 두 번째 reflow는 이 열에서는 도움이 되지만, distillation까지 적용한 열에서는 한 번만 reflow한 모델의 FID가 가장 낮다.
 
 대가는 두 가지다.
@@ -261,10 +259,10 @@ Reflow의 첫 flow가 꼭 rectified flow일 필요는 없다.
 Noise를 데이터로 보내는 ODE라면 무엇이든 끝점 쌍을 만들 수 있다.
 InstaFlow는 Stable Diffusion의 PF-ODE를 첫 flow로 삼았다.[^instaflow]
 Stable Diffusion에 text prompt를 주고 25-step DPM-Solver로 ODE를 풀어 (noise, 이미지) 쌍을 만들었다.
-그 쌍으로 text 조건 reflow를 해 2-rectified flow를 얻고, 다시 한 단계로 distillation했다.
+그 쌍으로 text 조건 reflow를 해 2-rectified flow를 얻고, 다시 한 step으로 distillation했다.
 
 Reflow가 쌍을 다시 만드는 비용만큼 이득을 주는지는 바로 distillation한 모델과 비교할 수 있다.
-예비 실험(Stable Diffusion 1.4, MS COCO 2017의 caption 5,000개)에서 Stable Diffusion을 바로 distillation한 한 단계 모델의 FID는 40.9였다.
+예비 실험(Stable Diffusion 1.4, MS COCO 2017의 caption 5,000개)에서 Stable Diffusion을 바로 distillation한 한 step 모델의 FID는 40.9였다.
 같은 조건에서 reflow를 먼저 한 뒤 distillation하면 31.0이었다.
 
 </Details>
