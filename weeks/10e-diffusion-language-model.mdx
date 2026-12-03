@@ -9,8 +9,6 @@ import mdlmMaskedLoss from "./assets/week10-mdlm-masked-loss.png";
 
 문장 가운데 두 단어가 비어 있다면 왼쪽과 오른쪽 문맥이 모두 단서가 된다.
 Masked diffusion 언어 모델은 여러 자리가 가려진 문장을 복원하는 법을 배우고, 생성할 때는 먼저 채운 token을 단서로 남은 자리를 다시 예측한다.[^survey]
-단어의 embedding에 연속적인 noise를 더하는 방법도 있다.
-어느 표현을 손상시키느냐에 따라 모델이 한 단계에서 예측할 대상이 달라진다.
 
 ## 1. 텍스트의 생성과 손상
 

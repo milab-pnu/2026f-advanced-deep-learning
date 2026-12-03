@@ -65,6 +65,7 @@ DiT가 받는 조건은 시간 $t$와 class label이다.
 시간은 sinusoidal 값으로 표현한 뒤 MLP에 통과시키고, class label은 embedding table에서 꺼낸다.
 둘 다 hidden dimension과 같은 길이의 벡터가 되며, DiT-XL에서는 $(1152)$다.
 원논문은 이 두 벡터를 Transformer block에 넣는 방법 세 가지를 비교했다.
+참고로 그림에서 볼 수 있듯, mask를 사용하지 않는 self-attention이다.
 
 <Figure src={ditBlock.src} alt="왼쪽에는 noisy latent가 patchify, DiT block, 선형 변환을 거쳐 noise와 분산 예측으로 바뀌는 구조가 있다. 오른쪽에는 조건을 주입하는 adaLN-Zero, cross-attention, in-context block의 비교가 있다." caption="DiT의 전체 경로와, 조건을 넣는 세 가지 block. 왼쪽 아래의 timestep과 class label이 조건이다." source="Peebles & Xie (2023), Figure 3" wide />
 
