@@ -4,18 +4,492 @@ week: 10
 order: 4
 ---
 
-import diffusionLmOverview from "./assets/week10-diffusion-lm-overview.png";
+import imageDiffusionProcess from "./assets/week10-image-diffusion-process.webp";
 import mdlmMaskedLoss from "./assets/week10-mdlm-masked-loss.png";
 import lladaDenoising from "./assets/week10-llada-denoising.gif";
 
-문장 가운데 두 단어가 비어 있다면 왼쪽과 오른쪽 문맥이 모두 단서가 된다.
-Masked diffusion 언어 모델은 여러 자리가 가려진 문장을 복원하는 법을 배우고, 생성할 때는 먼저 채운 token을 단서로 남은 자리를 다시 예측한다.[^survey]
+BERT는 문장의 token 일부를 `[MASK]`로 가리고, 가려진 token을 왼쪽과 오른쪽 문맥으로 맞히도록 학습한다.
+이미지 diffusion은 이미지에 noise를 더했다가 걷어 내는 법을 학습한다.
+둘을 합쳐, noise를 더하는 대신 token을 `[MASK]`로 가렸다가 다시 채우는 diffusion을 masked diffusion이라 한다.[^survey]
+거의 가리지 않은 문장부터 전부 가린 문장까지 모두 학습하므로, 전부 가려진 문장에서 출발해 token을 채워 가는 방식으로 문장을 생성할 수 있다.
+LLaDA(Large Language Diffusion with mAsking)는 이 방법으로 학습한 대규모 언어 모델이다.
 
 <Figure src={lladaDenoising.src} alt="LLaDA가 인공지능을 설명하는 영어 문단을 생성하는 과정. 빈 화면에서 시작해 쉼표, to, is 같은 token이 문단 곳곳에 흩어져 먼저 나타나고, step이 지날수록 그 사이의 빈자리가 채워져 Artificial intelligence (AI) refers to로 시작하는 문단이 완성된다. 먼저 나타난 token은 옅은 파란색, 나중에 나타난 token은 짙은 파란색이다." caption="LLaDA가 문단을 생성하는 과정. Token이 왼쪽부터 차례로가 아니라 문단 곳곳에서 채워진다. 색이 짙을수록 나중에 채워진 token이다." source="ML-GSAI, LLaDA 프로젝트 페이지" wide />
 
-## 1. 텍스트의 생성과 손상
+## 1. LLaDA
 
-### 1-1. Autoregressive 생성
+LLaDA 원논문이 던지는 질문은, 지금의 LLM이 보이는 능력이 autoregressive 방식에서만 나오느냐는 것이다.[^llada]
+저자들은 80억 파라미터의 모델을 masked diffusion으로 처음부터 학습해 이를 확인했다.
+
+Diffusion model은 데이터를 조금씩 망가뜨리는 forward 과정을 정해 두고, 신경망이 그것을 되돌리는 reverse 과정을 학습한다.
+Masked diffusion에서는 forward 과정이 token을 `[MASK]`로 가린다.
+신경망은 가려진 자리에 원래 어떤 token이 있었는지를 맞히고, 생성은 전부 가려진 문장에서 출발해 token을 채워 간다.
+이미지 DDPM과 나란히 놓으면 다음과 같다.
+
+| | 이미지 DDPM | Masked diffusion (LLaDA) |
+|---|---|---|
+| 데이터 | 이미지 $(H\times W\times3)$ | Token $(L)$ |
+| Forward 과정 | Gaussian noise를 더함 | Token을 `[MASK]`로 바꿈 |
+| Forward 과정의 끝 | Gaussian noise | 모든 자리가 `[MASK]` |
+| 신경망의 출력 | Noise 예측 $(H\times W\times3)$ | 각 자리의 token 확률 $(L\times V)$ |
+| 손실 | Noise의 제곱 오차 | 가려진 자리의 cross-entropy |
+| 시간 $t$ | 신경망의 입력 | 신경망에 넣지 않음 |
+
+$L$은 token 수, $V$는 vocabulary의 크기다.
+
+### 1-1. Mask predictor
+
+신경망은 Transformer 하나이고, 원논문은 이를 mask predictor $\theta$라 부른다.
+
+| 신경망 | 입력 | 출력 |
+|---|---|---|
+| Mask predictor | 일부가 `[MASK]`인 token $x_t$ $(L)$ | 각 자리의 token 확률 $(L\times V)$ |
+
+LLaDA 8B에서 입력이 출력이 되기까지의 크기는 다음과 같다.
+
+1. 입력: Token $x_t$ $(L)$. `[MASK]`도 vocabulary에 들어 있는 token 하나다.
+2. Embedding: Token마다 벡터를 꺼내 $(L\times4096)$을 만든다.
+3. Transformer block: 32개를 차례로 통과하고, 크기는 $(L\times4096)$ 그대로다.
+4. 출력층: 자리마다 vocabulary 전체에 대한 확률 $(L\times126464)$를 낸다.
+
+언어 모델의 Transformer와 구조가 같고, **attention에 causal mask를 쓰지 않는다는 점**이 다르다.
+그래서 각 자리가 왼쪽과 오른쪽의 token을 모두 읽는다.
+출력은 모든 자리에서 나오지만, 학습과 생성에는 `[MASK]`인 자리의 확률만 쓴다.
+크기는 LLaMA3 8B에 맞췄다.
+
+| | LLaMA3 8B | LLaDA 8B |
+|---|---|---|
+| Layer | 32 | 32 |
+| Hidden dimension | 4,096 | 4,096 |
+| Attention head | 32 | 32 |
+| Key와 value의 head | 8 | 32 |
+| FFN dimension | 14,336 | 12,288 |
+| Vocabulary $V$ | 128,000 | 126,464 |
+| 파라미터 | 80.3억 | 80.2억 |
+
+LLaMA3는 key와 value의 head를 줄이는 grouped-query attention을 쓰는데, LLaDA는 KV cache와 호환되지 않아 일반 multi-head attention을 쓴다.
+그만큼 attention의 파라미터가 늘어나서 FFN dimension을 줄여 전체 크기를 맞췄다.
+1B 모델도 함께 학습했고, 아래의 수치는 따로 적지 않으면 8B 모델의 것이다.
+
+### 1-2. Forward 과정과 reverse 과정
+
+이미지 diffusion의 forward 과정은 이미지에 noise를 더하고, reverse 과정은 그 noise를 걷어 낸다.
+
+<Figure src={imageDiffusionProcess.src} alt="고양이 이미지에서 오른쪽으로 갈수록 noise가 많아진다. 위 화살표는 forward diffusion을, 아래의 반대 방향 화살표는 학습된 reverse denoising을 나타낸다." caption="이미지 diffusion. Forward 과정이 noise를 더하고, reverse 과정이 걷어 낸다." source="Dragweb, Image diffusion process" wide />
+
+Masked diffusion은 같은 틀에서 noise를 더하는 일을 token을 `[MASK]`로 바꾸는 일로 바꾼 것이다.<Sidenote>텍스트에서도 token의 embedding에 Gaussian noise를 더하는 방식이 있고, [Diffusion-LM](https://arxiv.org/abs/2205.14217)이 그 예다. Token 자체를 `[MASK]`나 다른 token으로 바꾸는 방식은 discrete diffusion이라 하고, [D3PM](https://arxiv.org/abs/2107.03006)이 정리했다. D3PM의 텍스트 실험에서는 `[MASK]`로 바꾸는 방식이 가장 좋았다.</Sidenote>
+원래 문장이 `나는 오늘 학교에 간다`이고 어절 하나가 token 하나라고 하자.
+
+<figure class="lecture-figure lecture-figure--wide">
+<svg viewBox="0 0 818 202" role="img" aria-label="네 개의 token 열이 왼쪽에서 오른쪽으로 놓여 있다. t=0은 나는, 오늘, 학교에, 간다 네 token이 모두 보인다. t=0.5는 오늘과 간다가 [MASK]로 바뀌었다. t=0.75는 학교에만 남고 나머지 셋이 [MASK]다. t=1은 네 자리가 모두 [MASK]다. 위쪽 화살표는 왼쪽에서 오른쪽으로 가는 forward 과정이고 각 token을 확률 t로 [MASK]로 바꾼다. 아래쪽 화살표는 오른쪽에서 왼쪽으로 가는 reverse 과정이고 mask predictor가 [MASK]를 token으로 채운다. t=0의 token 위에 적힌 파란 숫자는 reverse 과정에서 채워지는 순서로, 학교에가 첫째, 나는이 둘째, 오늘과 간다가 함께 셋째다." xmlns="http://www.w3.org/2000/svg" font-family="ui-sans-serif, system-ui, sans-serif">
+<defs><marker id="w10e1-k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0f172a"/></marker></defs>
+<text x="409" y="22" text-anchor="middle" font-size="15" fill="#0f172a">Forward 과정: 각 token을 확률 t로 [MASK]로 바꿈</text>
+<path d="M60 40 H758" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10e1-k)"/>
+<rect x="10" y="81" width="45" height="34" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="32" y="103" text-anchor="middle" font-size="13" fill="#0f172a">나는</text>
+<rect x="58" y="81" width="45" height="34" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="80" y="103" text-anchor="middle" font-size="13" fill="#0f172a">오늘</text>
+<rect x="106" y="81" width="45" height="34" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="128" y="103" text-anchor="middle" font-size="13" fill="#0f172a">학교에</text>
+<rect x="154" y="81" width="45" height="34" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="176" y="103" text-anchor="middle" font-size="13" fill="#0f172a">간다</text>
+<text x="104" y="140" text-anchor="middle" font-size="16" fill="#0f172a">x<tspan dy="5" font-size="11">t = 0</tspan></text>
+<rect x="213" y="81" width="45" height="34" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="235" y="103" text-anchor="middle" font-size="13" fill="#0f172a">나는</text>
+<rect x="261" y="81" width="45" height="34" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="283" y="103" text-anchor="middle" font-size="11" fill="#64748b">[MASK]</text>
+<rect x="309" y="81" width="45" height="34" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="331" y="103" text-anchor="middle" font-size="13" fill="#0f172a">학교에</text>
+<rect x="357" y="81" width="45" height="34" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="379" y="103" text-anchor="middle" font-size="11" fill="#64748b">[MASK]</text>
+<text x="307" y="140" text-anchor="middle" font-size="16" fill="#0f172a">x<tspan dy="5" font-size="11">t = 0.5</tspan></text>
+<rect x="416" y="81" width="45" height="34" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="438" y="103" text-anchor="middle" font-size="11" fill="#64748b">[MASK]</text>
+<rect x="464" y="81" width="45" height="34" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="486" y="103" text-anchor="middle" font-size="11" fill="#64748b">[MASK]</text>
+<rect x="512" y="81" width="45" height="34" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="534" y="103" text-anchor="middle" font-size="13" fill="#0f172a">학교에</text>
+<rect x="560" y="81" width="45" height="34" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="582" y="103" text-anchor="middle" font-size="11" fill="#64748b">[MASK]</text>
+<text x="510" y="140" text-anchor="middle" font-size="16" fill="#0f172a">x<tspan dy="5" font-size="11">t = 0.75</tspan></text>
+<rect x="619" y="81" width="45" height="34" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="641" y="103" text-anchor="middle" font-size="11" fill="#64748b">[MASK]</text>
+<rect x="667" y="81" width="45" height="34" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="689" y="103" text-anchor="middle" font-size="11" fill="#64748b">[MASK]</text>
+<rect x="715" y="81" width="45" height="34" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="737" y="103" text-anchor="middle" font-size="11" fill="#64748b">[MASK]</text>
+<rect x="763" y="81" width="45" height="34" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="785" y="103" text-anchor="middle" font-size="11" fill="#64748b">[MASK]</text>
+<text x="713" y="140" text-anchor="middle" font-size="16" fill="#0f172a">x<tspan dy="5" font-size="11">t = 1</tspan></text>
+<text x="32" y="74" text-anchor="middle" font-size="13" fill="#2a78d6">②</text>
+<text x="80" y="74" text-anchor="middle" font-size="13" fill="#2a78d6">③</text>
+<text x="128" y="74" text-anchor="middle" font-size="13" fill="#2a78d6">①</text>
+<text x="176" y="74" text-anchor="middle" font-size="13" fill="#2a78d6">③</text>
+<path d="M758 164 H60" stroke="#0f172a" stroke-width="1.5" fill="none" marker-end="url(#w10e1-k)"/>
+<text x="409" y="190" text-anchor="middle" font-size="15" fill="#2a78d6">Reverse 과정: mask predictor가 [MASK]를 token으로 채움</text>
+</svg>
+<figcaption>Masked diffusion. Forward 과정이 token을 [MASK]로 바꾸고, reverse 과정이 다시 채운다. 파란 숫자는 reverse 과정에서 채워지는 순서다.</figcaption>
+</figure>
+
+시간 $t$는 0과 1 사이의 값이고, 각 token은 서로 독립으로 확률 $t$로 `[MASK]`가 된다.
+$t=0$이면 원래 문장 $x_0$이고, $t=1$이면 네 자리가 모두 `[MASK]`다.
+$t=0.5$에서는 평균적으로 절반이 가려지고, 어느 자리가 가려질지는 무작위다.
+Reverse 과정은 $t$를 1에서 0으로 줄여 가며, mask predictor가 예측한 token으로 `[MASK]`인 자리를 채워 문장을 복원한다.
+**채우는 순서는 왼쪽부터가 아니고, 한 step에 여러 자리가 함께 채워지기도 한다.**
+
+### 1-3. 사전학습과 SFT
+
+사전학습의 한 step은 다음과 같다.
+
+1. 학습 문장 $x_0$ $(L)$을 고르고, $t$를 0과 1 사이에서 균일하게 뽑는다.
+2. 각 token을 서로 독립으로 확률 $t$로 `[MASK]`로 바꿔 $x_t$ $(L)$을 만든다.
+3. Mask predictor $\theta$에 $x_t$를 넣어 각 자리의 token 확률 $(L\times V)$를 얻는다.
+4. `[MASK]`인 자리에서만 정답 token의 cross-entropy를 계산하고, $1/t$를 곱한다.
+
+Mask token을 $\mathrm{M}$이라 하면 손실은 다음과 같다.
+
+$$
+-\mathbb{E}_{t,x_0,x_t}\!\left[
+\frac{1}{t}\sum_{i=1}^{L}
+\mathbf{1}[x_t^i=\mathrm{M}]\log p_\theta(x_0^i\mid x_t)
+\right].
+$$
+
+가려진 자리는 평균 $tL$개이므로, $1/t$를 곱해 $t$와 무관하게 손실의 크기를 맞춘다.[^md4]
+$p_\theta(x_0^i\mid x_t)$는 mask predictor가 $i$번째 자리에 낸 token 확률 $(V)$ 가운데 정답 token $x_0^i$의 확률이다.
+$\mathbf{1}[\cdot]$는 그 자리가 `[MASK]`이면 1, 아니면 0이므로, 가려지지 않은 자리는 손실에 들어가지 않는다.
+
+같은 손실을 쓰는 MDLM(Masked Diffusion Language Models)의 그림에서 이 과정을 볼 수 있다.[^mdlm]
+맨 아래 줄이 원래 문장 $x_0$이고, 가운데 진한 줄이 첫째와 넷째 token을 `[MASK]`로 바꾼 $x_t$다.
+흐린 줄은 $t$가 다를 때의 $x_t$로, $t=0$에 가까울수록 원래 문장에 가깝고 $t=1$에서는 모두 `[MASK]`다.
+파란 상자 $\theta$가 mask predictor이고, 그 위의 $\mathbf{x}_\theta^i$가 $i$번째 자리의 token 확률이다.
+이 가운데 빨간색으로 표시한 `[MASK]` 자리의 예측만 손실에 들어간다.
+그리고 DDPM의 denoiser와 달리 mask predictor는 $t$를 입력으로 받지 않는다.
+가려진 자리에서 맞혀야 할 분포가 가려지지 않은 token만으로 정해지고 $t$와는 무관하기 때문이다.[^radd]
+
+<Figure src={mdlmMaskedLoss.src} alt="아래 원문은 Masked diffusion for discrete data이고, 가운데 강조된 입력에는 첫째와 넷째 token이 mask로 바뀌어 있다. 모델 위쪽에서 그 두 위치의 예측이 빨간 화살표로 강조된다." caption="MDLM의 학습. [MASK]인 자리의 예측(빨간색)만 손실에 들어간다." source="Sahoo et al. (2024), Figure 1" wide />
+
+LLaDA 8B는 2.3조 token을 $L=4096$으로 사전학습했다.
+
+SFT(supervised fine-tuning)는 prompt $p_0$와 응답 $r_0$의 쌍 450만 개로 했고, $L'$은 응답 $r_0$의 길이다.
+Prompt는 그대로 두고 응답의 token만 확률 $t$로 가려 $r_t$를 만든다.
+손실은 사전학습과 같은 꼴이고, 가려진 자리가 응답 안에만 있다는 점만 다르다.
+
+$$
+-\mathbb{E}_{t,p_0,r_0,r_t}\!\left[
+\frac{1}{t}\sum_{i=1}^{L'}
+\mathbf{1}[r_t^i=\mathrm{M}]\log p_\theta(r_0^i\mid p_0,r_t)
+\right].
+$$
+
+Mini-batch 안에서 짧은 쌍은 뒤에 EOS(end of sequence) token을 채워 길이를 맞춘다.
+Mask predictor는 EOS도 다른 token처럼 예측하도록 학습하므로, 생성할 때 EOS를 내는 것으로 응답의 길이를 스스로 정한다.
+
+<figure>
+<img src="https://arxiv.org/html/2502.09992v3/overview.png" alt="세 부분으로 된 그림. (a)에서는 문장의 token 일부가 무작위로 mask token으로 바뀌고, mask predictor가 그 자리의 원래 token을 예측한다. (b)에서는 prompt는 그대로 두고 response의 token만 mask로 바뀐다. (c)에서는 response가 모두 mask인 t=1에서 시작해, 한 step마다 mask predictor가 모든 mask를 예측한 뒤 일부를 다시 mask로 되돌리는 일을 반복해 t=0에서 mask가 없는 response를 얻는다." loading="lazy" decoding="async" />
+<figcaption>LLaDA의 (a) 사전학습, (b) SFT, (c) 생성. X 표시가 [MASK]다.<span class="lecture-figure__source"> (출처: Nie et al. (2025), Figure 2)</span></figcaption>
+</figure>
+
+### 1-4. 생성
+
+응답 길이 $L'$과 sampling step 수 $N$은 미리 정하는 hyperparameter다.
+생성은 prompt $p_0$ 뒤에 **`[MASK]`를 $L'$개 붙인 상태에서 시작**하고, 이때의 응답을 $r_{t_N}$ $(L')$이라 한다.
+시간은 1에서 0까지 $1/N$씩 줄어든다.
+
+$$
+1=t_N>t_{N-1}>\cdots>t_1>t_0=0,\qquad t_k=\frac{k}{N}.
+$$
+
+$t_k$에서 $t_{k-1}$로 가는 step 하나는 다음과 같다.
+
+1. Mask predictor에 $p_0$와 $r_{t_k}$를 넣어 `[MASK]`인 모든 자리의 token을 한꺼번에 예측한다.
+2. 예측한 token 가운데 $t_{k-1}/t_k$의 비율을 다시 `[MASK]`로 되돌려 $r_{t_{k-1}}$를 만든다.
+
+2번을 remasking이라 한다.
+`[MASK]`는 한 step에 $L'/N$개씩 줄어든다.
+마지막 step은 $t_0=0$이어서 되돌리는 token이 없고, `[MASK]`가 남지 않은 $r_0$이 나온다.
+Mask predictor는 모두 $N$번 실행되고, 끝난 뒤에는 EOS 뒤의 token을 버린다.
+
+Forward 과정을 그대로 뒤집으면 되돌릴 자리는 무작위로 골라야 한다.
+**LLaDA는 그 대신 예측 확률이 낮은 자리부터 되돌리고, 이를 low-confidence remasking이라 한다.**
+$L'=8$, $N=4$인 예는 아래 그림과 같다.
+
+한 step에 두 자리씩 채워지고, 채워지는 순서는 왼쪽부터가 아니다.
+Mask predictor는 step마다 이미 채워진 token을 문맥으로 읽고 남은 자리를 다시 예측한다.
+원논문의 실험에서 low-confidence remasking은 무작위 remasking보다 일관되게 좋았다.
+저자들은 이 방법이 **AR 모델의 annealed sampling처럼 생성 문장의 다양성을 줄여 정확도를 높인다는 가설을 제시**했다.
+
+$N$을 줄이면 빨라지고 품질은 떨어지므로, $N$으로 속도와 품질을 맞바꿀 수 있다.
+$L'$은 결과에 큰 영향을 주지 않았다고 보고했다.
+
+<figure class="lecture-figure lecture-figure--wide">
+<svg viewBox="0 0 706 526" role="img" aria-label="응답 길이 8, sampling step 수 4인 생성 과정. mask predictor에 들어가는 상태 행(t가 1, 0.75, 0.5, 0.25)의 왼쪽에는 prompt 칸이 있고 그 오른쪽에 응답 여덟 자리가 있다. 맨 위는 t가 1인 상태로 여덟 자리가 모두 [MASK]다. Step마다 먼저 [MASK]인 자리를 모두 예측하고, 그 가운데 확률이 낮은 것을 다시 [MASK]로 되돌린다. Step 1에서는 8자리를 예측해 6개를 되돌리고 학교에와 나는이 남는다. Step 2에서는 6자리를 예측해 4개를 되돌리고 간다와 친구와가 남는다. Step 3에서는 4자리를 예측해 2개를 되돌리고 오늘과 걸어서가 남는다. Step 4에서는 남은 2자리인 함께와 일찍을 예측하고 되돌리지 않는다. t가 0인 맨 아래 상태는 나는 오늘 친구와 함께 학교에 걸어서 일찍 간다이다." xmlns="http://www.w3.org/2000/svg" font-family="ui-sans-serif, system-ui, sans-serif">
+<defs><marker id="w10e2-k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0f172a"/></marker></defs>
+<text x="116" y="14" text-anchor="middle" font-size="12.5" fill="#64748b">p<tspan dy="3" font-size="9">0</tspan></text>
+<text x="394" y="14" text-anchor="middle" font-size="12.5" fill="#64748b">응답 (L&#39; = 8)</text>
+<text x="76" y="43" text-anchor="end" font-size="14" fill="#0f172a">t<tspan dy="4" font-size="10">4</tspan><tspan dy="-4"> = 1</tspan></text>
+<rect x="86" y="24" width="60" height="28" rx="4" fill="#fef3c7" stroke="#0f172a" stroke-width="1.2"/>
+<text x="116" y="42" text-anchor="middle" font-size="12" fill="#0f172a">Prompt</text>
+<rect x="156" y="24" width="56" height="28" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="184" y="42" text-anchor="middle" font-size="10" font-weight="400" fill="#64748b">[MASK]</text>
+<rect x="216" y="24" width="56" height="28" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="244" y="42" text-anchor="middle" font-size="10" font-weight="400" fill="#64748b">[MASK]</text>
+<rect x="276" y="24" width="56" height="28" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="304" y="42" text-anchor="middle" font-size="10" font-weight="400" fill="#64748b">[MASK]</text>
+<rect x="336" y="24" width="56" height="28" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="364" y="42" text-anchor="middle" font-size="10" font-weight="400" fill="#64748b">[MASK]</text>
+<rect x="396" y="24" width="56" height="28" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="424" y="42" text-anchor="middle" font-size="10" font-weight="400" fill="#64748b">[MASK]</text>
+<rect x="456" y="24" width="56" height="28" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="484" y="42" text-anchor="middle" font-size="10" font-weight="400" fill="#64748b">[MASK]</text>
+<rect x="516" y="24" width="56" height="28" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="544" y="42" text-anchor="middle" font-size="10" font-weight="400" fill="#64748b">[MASK]</text>
+<rect x="576" y="24" width="56" height="28" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="604" y="42" text-anchor="middle" font-size="10" font-weight="400" fill="#64748b">[MASK]</text>
+<path d="M170 55 V79" stroke="#0f172a" stroke-width="1.4" fill="none" marker-end="url(#w10e2-k)"/>
+<text x="182" y="71" font-size="12.5" fill="#0f172a">① 예측: [MASK]인 8자리를 모두 예측</text>
+<rect x="156" y="82" width="56" height="28" rx="4" fill="#dbeafe" stroke="#2a78d6" stroke-width="1.2"/>
+<text x="184" y="100" text-anchor="middle" font-size="13" font-weight="700" fill="#2a78d6">나는</text>
+<rect x="216" y="82" width="56" height="28" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3"/>
+<text x="244" y="100" text-anchor="middle" font-size="13" font-weight="400" fill="#94a3b8">오늘</text>
+<rect x="276" y="82" width="56" height="28" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3"/>
+<text x="304" y="100" text-anchor="middle" font-size="13" font-weight="400" fill="#94a3b8">친구와</text>
+<rect x="336" y="82" width="56" height="28" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3"/>
+<text x="364" y="100" text-anchor="middle" font-size="13" font-weight="400" fill="#94a3b8">함께</text>
+<rect x="396" y="82" width="56" height="28" rx="4" fill="#dbeafe" stroke="#2a78d6" stroke-width="1.2"/>
+<text x="424" y="100" text-anchor="middle" font-size="13" font-weight="700" fill="#2a78d6">학교에</text>
+<rect x="456" y="82" width="56" height="28" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3"/>
+<text x="484" y="100" text-anchor="middle" font-size="13" font-weight="400" fill="#94a3b8">걸어서</text>
+<rect x="516" y="82" width="56" height="28" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3"/>
+<text x="544" y="100" text-anchor="middle" font-size="13" font-weight="400" fill="#94a3b8">일찍</text>
+<rect x="576" y="82" width="56" height="28" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3"/>
+<text x="604" y="100" text-anchor="middle" font-size="13" font-weight="400" fill="#94a3b8">간다</text>
+<path d="M170 113 V137" stroke="#0f172a" stroke-width="1.4" fill="none" marker-end="url(#w10e2-k)"/>
+<text x="182" y="129" font-size="12.5" fill="#0f172a">② Remasking: 예측한 8개 중 확률이 낮은 6개를 [MASK]로 되돌림</text>
+<text x="76" y="159" text-anchor="end" font-size="14" fill="#0f172a">t<tspan dy="4" font-size="10">3</tspan><tspan dy="-4"> = 0.75</tspan></text>
+<rect x="86" y="140" width="60" height="28" rx="4" fill="#fef3c7" stroke="#0f172a" stroke-width="1.2"/>
+<text x="116" y="158" text-anchor="middle" font-size="12" fill="#0f172a">Prompt</text>
+<rect x="156" y="140" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="184" y="158" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">나는</text>
+<rect x="216" y="140" width="56" height="28" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="244" y="158" text-anchor="middle" font-size="10" font-weight="400" fill="#64748b">[MASK]</text>
+<rect x="276" y="140" width="56" height="28" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="304" y="158" text-anchor="middle" font-size="10" font-weight="400" fill="#64748b">[MASK]</text>
+<rect x="336" y="140" width="56" height="28" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="364" y="158" text-anchor="middle" font-size="10" font-weight="400" fill="#64748b">[MASK]</text>
+<rect x="396" y="140" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="424" y="158" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">학교에</text>
+<rect x="456" y="140" width="56" height="28" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="484" y="158" text-anchor="middle" font-size="10" font-weight="400" fill="#64748b">[MASK]</text>
+<rect x="516" y="140" width="56" height="28" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="544" y="158" text-anchor="middle" font-size="10" font-weight="400" fill="#64748b">[MASK]</text>
+<rect x="576" y="140" width="56" height="28" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="604" y="158" text-anchor="middle" font-size="10" font-weight="400" fill="#64748b">[MASK]</text>
+<path d="M642 42 h6 V150 h-6" stroke="#64748b" stroke-width="1.2" fill="none"/>
+<text x="654" y="101" font-size="13" fill="#64748b">Step 1</text>
+<path d="M170 171 V195" stroke="#0f172a" stroke-width="1.4" fill="none" marker-end="url(#w10e2-k)"/>
+<text x="182" y="187" font-size="12.5" fill="#0f172a">① 예측: [MASK]인 6자리를 모두 예측</text>
+<rect x="156" y="198" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="184" y="216" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">나는</text>
+<rect x="216" y="198" width="56" height="28" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3"/>
+<text x="244" y="216" text-anchor="middle" font-size="13" font-weight="400" fill="#94a3b8">오늘</text>
+<rect x="276" y="198" width="56" height="28" rx="4" fill="#dbeafe" stroke="#2a78d6" stroke-width="1.2"/>
+<text x="304" y="216" text-anchor="middle" font-size="13" font-weight="700" fill="#2a78d6">친구와</text>
+<rect x="336" y="198" width="56" height="28" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3"/>
+<text x="364" y="216" text-anchor="middle" font-size="13" font-weight="400" fill="#94a3b8">함께</text>
+<rect x="396" y="198" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="424" y="216" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">학교에</text>
+<rect x="456" y="198" width="56" height="28" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3"/>
+<text x="484" y="216" text-anchor="middle" font-size="13" font-weight="400" fill="#94a3b8">걸어서</text>
+<rect x="516" y="198" width="56" height="28" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3"/>
+<text x="544" y="216" text-anchor="middle" font-size="13" font-weight="400" fill="#94a3b8">일찍</text>
+<rect x="576" y="198" width="56" height="28" rx="4" fill="#dbeafe" stroke="#2a78d6" stroke-width="1.2"/>
+<text x="604" y="216" text-anchor="middle" font-size="13" font-weight="700" fill="#2a78d6">간다</text>
+<path d="M170 229 V253" stroke="#0f172a" stroke-width="1.4" fill="none" marker-end="url(#w10e2-k)"/>
+<text x="182" y="245" font-size="12.5" fill="#0f172a">② Remasking: 예측한 6개 중 확률이 낮은 4개를 [MASK]로 되돌림</text>
+<text x="76" y="275" text-anchor="end" font-size="14" fill="#0f172a">t<tspan dy="4" font-size="10">2</tspan><tspan dy="-4"> = 0.5</tspan></text>
+<rect x="86" y="256" width="60" height="28" rx="4" fill="#fef3c7" stroke="#0f172a" stroke-width="1.2"/>
+<text x="116" y="274" text-anchor="middle" font-size="12" fill="#0f172a">Prompt</text>
+<rect x="156" y="256" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="184" y="274" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">나는</text>
+<rect x="216" y="256" width="56" height="28" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="244" y="274" text-anchor="middle" font-size="10" font-weight="400" fill="#64748b">[MASK]</text>
+<rect x="276" y="256" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="304" y="274" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">친구와</text>
+<rect x="336" y="256" width="56" height="28" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="364" y="274" text-anchor="middle" font-size="10" font-weight="400" fill="#64748b">[MASK]</text>
+<rect x="396" y="256" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="424" y="274" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">학교에</text>
+<rect x="456" y="256" width="56" height="28" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="484" y="274" text-anchor="middle" font-size="10" font-weight="400" fill="#64748b">[MASK]</text>
+<rect x="516" y="256" width="56" height="28" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="544" y="274" text-anchor="middle" font-size="10" font-weight="400" fill="#64748b">[MASK]</text>
+<rect x="576" y="256" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="604" y="274" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">간다</text>
+<path d="M642 158 h6 V266 h-6" stroke="#64748b" stroke-width="1.2" fill="none"/>
+<text x="654" y="217" font-size="13" fill="#64748b">Step 2</text>
+<path d="M170 287 V311" stroke="#0f172a" stroke-width="1.4" fill="none" marker-end="url(#w10e2-k)"/>
+<text x="182" y="303" font-size="12.5" fill="#0f172a">① 예측: [MASK]인 4자리를 모두 예측</text>
+<rect x="156" y="314" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="184" y="332" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">나는</text>
+<rect x="216" y="314" width="56" height="28" rx="4" fill="#dbeafe" stroke="#2a78d6" stroke-width="1.2"/>
+<text x="244" y="332" text-anchor="middle" font-size="13" font-weight="700" fill="#2a78d6">오늘</text>
+<rect x="276" y="314" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="304" y="332" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">친구와</text>
+<rect x="336" y="314" width="56" height="28" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3"/>
+<text x="364" y="332" text-anchor="middle" font-size="13" font-weight="400" fill="#94a3b8">함께</text>
+<rect x="396" y="314" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="424" y="332" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">학교에</text>
+<rect x="456" y="314" width="56" height="28" rx="4" fill="#dbeafe" stroke="#2a78d6" stroke-width="1.2"/>
+<text x="484" y="332" text-anchor="middle" font-size="13" font-weight="700" fill="#2a78d6">걸어서</text>
+<rect x="516" y="314" width="56" height="28" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3"/>
+<text x="544" y="332" text-anchor="middle" font-size="13" font-weight="400" fill="#94a3b8">일찍</text>
+<rect x="576" y="314" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="604" y="332" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">간다</text>
+<path d="M170 345 V369" stroke="#0f172a" stroke-width="1.4" fill="none" marker-end="url(#w10e2-k)"/>
+<text x="182" y="361" font-size="12.5" fill="#0f172a">② Remasking: 예측한 4개 중 확률이 낮은 2개를 [MASK]로 되돌림</text>
+<text x="76" y="391" text-anchor="end" font-size="14" fill="#0f172a">t<tspan dy="4" font-size="10">1</tspan><tspan dy="-4"> = 0.25</tspan></text>
+<rect x="86" y="372" width="60" height="28" rx="4" fill="#fef3c7" stroke="#0f172a" stroke-width="1.2"/>
+<text x="116" y="390" text-anchor="middle" font-size="12" fill="#0f172a">Prompt</text>
+<rect x="156" y="372" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="184" y="390" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">나는</text>
+<rect x="216" y="372" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="244" y="390" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">오늘</text>
+<rect x="276" y="372" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="304" y="390" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">친구와</text>
+<rect x="336" y="372" width="56" height="28" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="364" y="390" text-anchor="middle" font-size="10" font-weight="400" fill="#64748b">[MASK]</text>
+<rect x="396" y="372" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="424" y="390" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">학교에</text>
+<rect x="456" y="372" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="484" y="390" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">걸어서</text>
+<rect x="516" y="372" width="56" height="28" rx="4" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2"/>
+<text x="544" y="390" text-anchor="middle" font-size="10" font-weight="400" fill="#64748b">[MASK]</text>
+<rect x="576" y="372" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="604" y="390" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">간다</text>
+<path d="M642 274 h6 V382 h-6" stroke="#64748b" stroke-width="1.2" fill="none"/>
+<text x="654" y="333" font-size="13" fill="#64748b">Step 3</text>
+<path d="M170 403 V427" stroke="#0f172a" stroke-width="1.4" fill="none" marker-end="url(#w10e2-k)"/>
+<text x="182" y="419" font-size="12.5" fill="#0f172a">① 예측: [MASK]인 2자리를 모두 예측</text>
+<rect x="156" y="430" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="184" y="448" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">나는</text>
+<rect x="216" y="430" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="244" y="448" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">오늘</text>
+<rect x="276" y="430" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="304" y="448" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">친구와</text>
+<rect x="336" y="430" width="56" height="28" rx="4" fill="#dbeafe" stroke="#2a78d6" stroke-width="1.2"/>
+<text x="364" y="448" text-anchor="middle" font-size="13" font-weight="700" fill="#2a78d6">함께</text>
+<rect x="396" y="430" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="424" y="448" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">학교에</text>
+<rect x="456" y="430" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="484" y="448" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">걸어서</text>
+<rect x="516" y="430" width="56" height="28" rx="4" fill="#dbeafe" stroke="#2a78d6" stroke-width="1.2"/>
+<text x="544" y="448" text-anchor="middle" font-size="13" font-weight="700" fill="#2a78d6">일찍</text>
+<rect x="576" y="430" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="604" y="448" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">간다</text>
+<path d="M170 461 V485" stroke="#0f172a" stroke-width="1.4" fill="none" marker-end="url(#w10e2-k)"/>
+<text x="182" y="477" font-size="12.5" fill="#0f172a">② Remasking: 되돌리는 token 없음</text>
+<text x="76" y="507" text-anchor="end" font-size="14" fill="#0f172a">t<tspan dy="4" font-size="10">0</tspan><tspan dy="-4"> = 0</tspan></text>
+<rect x="156" y="488" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="184" y="506" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">나는</text>
+<rect x="216" y="488" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="244" y="506" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">오늘</text>
+<rect x="276" y="488" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="304" y="506" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">친구와</text>
+<rect x="336" y="488" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="364" y="506" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">함께</text>
+<rect x="396" y="488" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="424" y="506" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">학교에</text>
+<rect x="456" y="488" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="484" y="506" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">걸어서</text>
+<rect x="516" y="488" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="544" y="506" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">일찍</text>
+<rect x="576" y="488" width="56" height="28" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>
+<text x="604" y="506" text-anchor="middle" font-size="13" font-weight="400" fill="#0f172a">간다</text>
+<path d="M642 390 h6 V498 h-6" stroke="#64748b" stroke-width="1.2" fill="none"/>
+<text x="654" y="449" font-size="13" fill="#64748b">Step 4</text>
+</svg>
+<figcaption>L' = 8, N = 4인 생성. 파란 칸은 그 step에서 남기는 예측이고, 점선 칸은 다시 [MASK]로 되돌리는 예측이다. Prompt는 step마다 응답과 함께 mask predictor에 들어간다.</figcaption>
+</figure>
+
+같은 mask predictor로 다른 순서의 생성도 할 수 있다.
+추가 학습은 필요 없다.
+
+| Sampling 방법 | 채우는 순서 |
+|---|---|
+| Autoregressive | 왼쪽부터 한 token씩 |
+| Block diffusion[^bd3] | 왼쪽 block부터, block 안에서는 위의 reverse 과정 |
+| Block diffusion LLaDA | Block diffusion과 같되 응답 길이를 고정 |
+| Pure diffusion | 응답 전체에서 위의 reverse 과정 |
+
+전체 성능은 pure diffusion이 가장 좋았고, 원논문의 주 결과는 모두 pure diffusion과 low-confidence remasking으로 얻었다.
+예외는 Instruct 모델의 GSM8K와 Math다.
+SFT 데이터에 길이를 맞추려고 넣은 EOS가 많아서, pure diffusion으로 생성하면 EOS의 비율이 높아지고 응답이 지나치게 짧아진다.
+Block diffusion LLaDA로 바꾸면 두 benchmark의 성능이 올랐다.
+Pure diffusion을 쓸 때는 일부 benchmark에서 EOS의 confidence를 0으로 두어 EOS의 비율을 낮췄다.
+
+Classifier-free guidance(CFG)도 쓸 수 있다.
+Prompt를 넣은 예측과, prompt를 같은 길이의 `[MASK]` 열 $m$으로 바꾼 예측을 함께 쓴다.
+
+$$
+\tilde p_\theta(r_0\mid p_0,r_t)\propto
+\frac{p_\theta(r_0\mid p_0,r_t)^{1+w}}{p_\theta(r_0\mid m,r_t)^{w}}.
+$$
+
+$w$가 클수록 prompt를 더 강하게 따른다.
+CFG는 benchmark 여섯 개에서 모두 성능을 올렸지만, AR 모델과 같은 조건으로 비교하려고 주 결과에는 쓰지 않았다.
+
+### 1-5. 실험 결과
+
+- **규모에 따른 성능**: 같은 데이터로 학습한 AR 모델과 비교하면, 사전학습의 계산량이 늘수록 LLaDA의 성능도 AR 모델과 비슷하게 올랐다.
+- **Benchmark**: 사전학습만 한 LLaDA 8B Base는 LLaMA2 7B Base보다 거의 모든 task에서 높았고, LLaMA3 8B Base와는 task에 따라 앞서거나 뒤졌다. SFT만 한 LLaDA 8B Instruct는 SFT와 강화학습을 한 LLaMA3 8B Instruct에 조금 뒤졌다.
+- **Reversal**: AR 모델은 "A는 B다"로 학습한 내용을 "B는 A다"의 방향으로 묻면 잘 답하지 못하고, 이를 reversal curse라 한다.[^reversal] 시의 한 구절을 주고 다음 구절을 쓰게 하면 GPT-4o와 Qwen2.5가 LLaDA보다 훨씬 높지만, 앞 구절을 쓰게 하면 LLaDA가 가장 높았다.
+- **속도**: KV cache를 쓴 LLaMA3 8B와 비교해, 수학 task에서는 비슷한 성능에서 초당 생성 token 수가 더 많았고 코드 task에서는 비슷하거나 뒤졌다.
+
+### 1-6. 한계
+
+- 응답 길이를 미리 정해야 한다.
+- KV cache 같은 추론 최적화를 쓰지 않았다.
+- 강화학습으로 하는 alignment를 하지 않았다.
+
+## 2. iLLaDA
+
+Improved LLaDA(iLLaDA)는 LLaDA의 저자들이 낸 후속 모델이다.[^illada]
+Forward 과정과 손실은 LLaDA와 같고, 학습 규모와 SFT의 형식, 생성 방식을 바꿨다.
+
+| | LLaDA 8B | iLLaDA 8B |
+|---|---|---|
+| 사전학습 데이터 | 2.3조 token | 12조 token |
+| 사전학습의 최대 길이 $L$ | 4,096 | 8,192 |
+| Attention | Multi-head attention | Grouped-query attention |
+| SFT 데이터 | 450만 쌍, 3 epoch | 250억 token, 12 epoch |
+| SFT에서 가리는 범위 | 응답 | Prompt, 응답, EOS 모두 |
+| SFT의 EOS | 짧은 응답 뒤에 여러 개를 채움 | 예제마다 하나 |
+| 응답 길이 | 미리 정함 | `[MASK]` block을 붙여 가다 EOS에서 멈춤 |
+
+### 2-1. 구조와 학습
+
+iLLaDA는 grouped-query attention을 쓴다.
+원논문은 KV cache와 비슷한 방법을 diffusion 언어 모델에 맞게 고친 연구들이 나왔고, 그런 구현에서는 grouped-query attention이 저장하는 key와 value의 메모리를 줄인다고 설명한다.[^dkv]
+파라미터 수를 줄이려고 입력 embedding과 출력층의 가중치도 공유한다.
+
+SFT는 사전학습과 같은 방식으로 한다.
+Instruction 예제마다 prompt, 응답, EOS 하나를 차례로 잇고, 모든 예제를 이어 붙인 corpus에서 8,192 token짜리 sequence를 잘라 낸다.
+이 sequence 전체에 확률 $t$의 mask를 적용하므로 prompt와 응답, EOS가 모두 가려질 수 있다.
+LLaDA처럼 EOS를 여러 개 채우지 않으므로, EOS는 응답이 끝나는 자리에만 나온다.
+
+### 2-2. 가변 길이 생성
+
+iLLaDA는 응답 길이를 미리 정하지 않는다.
+
+1. Prompt 뒤에 `[MASK]` block 하나를 붙인다.
+2. Block 안에서 LLaDA와 같은 low-confidence remasking으로 token을 채운다.
+3. Block을 다 채웠을 때 EOS나 다른 stop token이 있으면 멈춘다.
+4. 없으면 새 `[MASK]` block을 붙이고 2번으로 돌아간다. 최대 생성 길이에 닿으면 멈춘다.
+
+위의 SFT 형식에서는 EOS가 응답의 끝에만 있으므로, block을 붙여 가다 EOS에서 멈추는 생성과 맞는다.
+
+## 3. Autoregressive LLM vs. Diffusion LLM
 
 길이 $L$인 token sequence의 $i$번째 token을 $x^i$라 하자.
 Autoregressive(AR) 모델은 앞서 나온 token을 바탕으로 다음 token을 예측한다.
@@ -29,198 +503,25 @@ $$
 이런 순차 decoding에서는 앞 token이 정해지기 전에 다음 token을 확정할 수 없다.
 반면 학습할 때는 정답 sequence를 이미 알고 있으므로, 모델은 causal attention으로 여러 위치의 예측을 병렬로 계산할 수 있다.
 
-### 1-2. Continuous와 discrete 상태
+Masked diffusion 언어 모델인 LLaDA와 나란히 놓으면 다음과 같다.
 
-Diffusion model은 forward 과정에서 손상시키는 값의 종류에 따라 둘로 나뉜다.
-Continuous-state diffusion은 실수 벡터에 Gaussian noise를 더하고, discrete-state diffusion은 정해진 개수의 상태 가운데 하나를 다른 상태로 바꾼다.[^d3pm]
-이미지 DDPM은 continuous-state diffusion이다.<Sidenote>이미지의 diffusion이 모두 continuous-state인 것은 아니다. D3PM은 CIFAR-10의 pixel 값을 이산 상태로 두고 이미지도 생성했고, [VQ-Diffusion](https://arxiv.org/abs/2111.14822)은 VQ-VAE가 만든 이산 token을 mask와 치환으로 손상시키는 text-to-image 모델이다.</Sidenote>
-텍스트에는 두 방식이 모두 쓰인다.[^diffusion-lm]
-아래 표에서 $L$은 token 수, $d$는 embedding의 차원, $V$는 vocabulary의 크기다.
-
-| | Continuous-state | Discrete-state |
+| | Autoregressive LLM | Diffusion LLM (LLaDA) |
 |---|---|---|
-| 손상시키는 값 | Token의 embedding $(L\times d)$ | Token $(L)$ |
-| Forward 과정 | Gaussian noise를 더함 | Token을 `[MASK]`나 다른 token으로 바꿈 |
-| 모델의 출력 | 깨끗한 embedding의 예측 $(L\times d)$ | 각 자리의 token 확률 $(L\times V)$ |
-| Token을 얻는 방법 | 마지막에 벡터를 token으로 바꿈 | 확률에서 token을 고름 |
-| 예 | Diffusion-LM | D3PM, LLaDA |
-
-Diffusion-LM은 token $(L)$을 학습되는 embedding $(L\times d)$로 바꾸고, 여기에 Gaussian noise를 더한다.
-원논문의 설정은 $L=64$이고, $d$는 데이터셋에 따라 16 또는 128이다.
-Transformer는 noisy embedding $x_t$ $(L\times d)$를 받아 깨끗한 embedding $x_0$ $(L\times d)$를 예측한다.
-생성은 Gaussian noise $x_T$ $(L\times d)$에서 시작해 $x_0$까지 가고, 마지막에 각 자리의 벡터를 가장 확률이 높은 token으로 바꾼다.
-이 마지막 변환을 rounding이라 한다.
-원논문은 모델이 만든 $x_0$가 어느 한 단어의 embedding에 정확히 놓이지 않는 문제를 보고했고, 생성 중간에도 예측한 벡터를 가장 가까운 단어의 embedding으로 옮기는 clamping으로 이를 줄였다.
-
-<Figure src={diffusionLmOverview.src} alt="Gaussian noise 벡터 x_T가 여러 denoising step을 거쳐 x_0가 되고, rounding으로 텍스트 w로 바뀐다. 아래에는 문장 구조 조건을 주는 classifier가 연결되어 있다." caption="Diffusion-LM의 생성. Noise x_T에서 x_0까지 간 뒤 rounding으로 텍스트 w를 얻는다. 아래의 classifier는 문장 구조 같은 조건을 넣을 때 쓴다." source="Li et al. (2022), Figure 1 · CC BY 4.0" wide />
-
-
-아래부터는 discrete-state 방식만 다룬다.
-
-### 1-3. Mask를 이용한 이산 손상
-
-Discrete-state diffusion은 token에 noise를 더하지 않고, 각 token이 step마다 다른 상태로 바뀔 확률을 정한다.
-여기서 다루는 손상은 token을 `[MASK]`로 바꾸는 것이다.
-원래 문장이 `나는 오늘 학교에 간다`이고 어절 하나가 token 하나라고 하자.
-
-| Forward 과정 | Token $(4)$ |
-|---|---|
-| 시작 | `나는 오늘 학교에 간다` |
-| 중간 | `나는 [MASK] 학교에 [MASK]` |
-| 끝 | `[MASK] [MASK] [MASK] [MASK]` |
-
-한 번 `[MASK]`가 된 자리는 끝까지 `[MASK]`로 남는다.
-이런 손상을 absorbing mask라 한다.
-생성은 모든 자리가 `[MASK]`인 상태에서 출발해 token을 복원한다.
-
-D3PM은 손상을 전이 행렬 $Q$ $(K\times K)$로 쓴다.
-$K$는 상태의 수이고, vocabulary에 `[MASK]`를 더한 $V+1$이다.
-$Q$의 $i$행 $j$열은 한 step에서 상태 $i$가 상태 $j$로 바뀔 확률이다.
-상태가 `A`, `B`, `[MASK]` 셋뿐일 때 absorbing mask의 전이 행렬은 예를 들어 다음과 같다.
-
-$$
-Q=\begin{pmatrix}
-0.8&0&0.2\\
-0&0.8&0.2\\
-0&0&1
-\end{pmatrix}.
-$$
-
-첫 행은 `A`가 `A`로 남을 확률이 0.8, `[MASK]`로 바뀔 확률이 0.2라는 뜻이다.
-마지막 행은 `[MASK]`가 `[MASK]`로 남을 확률이 1이라는 뜻이다.
-여러 step을 거친 전이는 행렬의 곱이어서, 두 step 뒤에도 `A`가 `A`로 남을 확률은 $0.8^2=0.64$다.
-$Q$를 다르게 두면 token을 무작위의 다른 token으로 바꾸는 손상도 같은 틀로 쓸 수 있다.
-D3PM의 텍스트 실험에서는 absorbing mask가 가장 좋은 결과를 냈다.
-
-## 2. Masked diffusion의 학습과 생성
-
-Absorbing mask로 학습한 대규모 언어 모델이 LLaDA다.[^llada]
-신경망은 Transformer 하나이고, 원논문은 이를 mask predictor라 부른다.
-
-| 신경망 | 입력 | 출력 |
-|---|---|---|
-| Mask predictor | 일부가 `[MASK]`인 token $x_t$ $(L)$ | 각 자리의 token 확률 $(L\times V)$ |
-
-LLaDA 8B는 파라미터가 80억 개이고, $V$는 126,464, 사전학습의 $L$은 4,096이다.
-2.3조 개의 token으로 처음부터 학습했다.
-Attention에 causal mask를 쓰지 않으므로 각 자리가 왼쪽과 오른쪽의 token을 모두 읽는다.
-
-### 2-1. 학습
-
-학습의 한 step은 다음과 같다.
-
-1. 학습 문장 $x_0$ $(L)$을 고르고, $t$를 0과 1 사이에서 균일하게 뽑는다.
-2. 각 token을 서로 독립으로 확률 $t$로 `[MASK]`로 바꿔 $x_t$ $(L)$을 만든다.
-3. Mask predictor에 $x_t$를 넣어 각 자리의 token 확률 $(L\times V)$를 얻는다.
-4. `[MASK]`인 자리에서만 정답 token의 cross-entropy를 계산하고, $1/t$를 곱한다.
-
-Mask token을 $\mathrm{M}$이라 하면 손실은 다음과 같다.
-
-$$
-L(\theta)=\mathbb{E}_{t,x_0,x_t}\!\left[
--\frac{1}{t}\sum_{i=1}^{L}
-\mathbf{1}[x_t^i=\mathrm{M}]\log p_\theta(x_0^i\mid x_t)
-\right].
-$$
-
-$\mathbf{1}[\cdot]$는 그 자리가 `[MASK]`이면 1, 아니면 0이다.
-가려지지 않은 token은 손실에 들어가지 않고, 가려진 자리를 맞히는 문맥으로만 쓰인다.
-
-<Figure src={mdlmMaskedLoss.src} alt="아래 원문은 Masked diffusion for discrete data이고, 가운데 강조된 입력에는 첫째와 넷째 token이 mask로 바뀌어 있다. 모델 위쪽에서 그 두 위치의 예측이 빨간 화살표로 강조된다." caption="아래 노란 줄이 원문 x_0, 가운데 진한 줄이 mask predictor에 넣는 x_t다. [MASK]인 첫째와 넷째 자리의 예측만 손실에 들어간다." source="Sahoo et al. (2024), Figure 1 · CC BY 4.0 · 왼쪽 학습 도식만 발췌" wide />
-
-
-$1/t$는 임의로 붙인 가중치가 아니다.
-D3PM은 DDPM처럼, 원래 문장을 알 때의 역방향 분포 $q(x_{t-1}\mid x_t,x_0)$와 모델의 $p_\theta(x_{t-1}\mid x_t)$ 사이의 KL divergence를 step마다 더해 학습했다.
-MDLM, MD4, RADD는 손상이 absorbing mask이면 이 합이 가려진 자리의 cross-entropy에 가중치를 곱한 꼴로 정리되고, 그 값이 negative log-likelihood의 상한임을 보였다.[^mdlm][^md4][^radd]
-각 token이 가려질 확률이 $t$인 LLaDA의 설정에서는 그 가중치가 $1/t$다.
-길이 100인 문장에서 $t=0.1$이면 평균 10자리, $t=0.5$이면 평균 50자리가 가려지는데, $1/t$를 곱하면 두 경우의 손실이 같은 크기로 맞춰진다.
-
-DDPM의 denoiser는 $t$를 입력으로 받지만 mask predictor는 받지 않는다.
-RADD가, 가려진 자리에서 맞혀야 할 분포는 가려지지 않은 token만으로 정해지고 $t$와 무관함을 보였기 때문이다.
-
-BERT도 가려진 token을 맞히도록 학습하지만, 가리는 비율이 15%로 고정되어 있다.[^bert]
-LLaDA는 가리는 비율이 0과 1 사이에서 매번 바뀐다.
-LLaDA 원논문은 이 차이 때문에 LLaDA의 손실이 likelihood의 상한이 되고, LLaDA가 생성 모델이 된다고 설명한다.
-
-### 2-2. 생성
-
-생성은 prompt 뒤에 `[MASK]`를 응답 길이만큼 붙인 상태에서 시작한다.
-응답 길이와 sampling step 수는 미리 정한다.
-시간을 $t$에서 $s$로 줄이는 step 하나는 다음과 같다($0\le s<t\le1$).
-
-1. Mask predictor가 `[MASK]`인 모든 자리의 token을 한꺼번에 예측한다.
-2. 예측한 token 가운데 $s/t$의 비율을 다시 `[MASK]`로 되돌린다.
-
-2번을 remasking이라 한다.
-$t=1$에서 시작해 $s=0$인 마지막 step에서는 되돌리는 token이 없으므로 `[MASK]`가 남지 않는다.
-
-Forward 과정을 그대로 뒤집으면 되돌릴 자리는 무작위로 골라야 한다.
-LLaDA는 그 대신 예측 확률이 낮은 자리부터 되돌리고, 이를 low-confidence remasking이라 한다.
-응답이 네 token이고 step이 둘인 예는 다음과 같다.
-
-| Step | 예측한 token과 확률 | Remasking 뒤의 응답 $(4)$ |
-|---|---|---|
-| 시작 | | `[MASK] [MASK] [MASK] [MASK]` |
-| $t=1\to0.5$ | `나는` 0.90, `오늘` 0.55, `학교에` 0.80, `간다` 0.45 | `나는 [MASK] 학교에 [MASK]` |
-| $t=0.5\to0$ | `오늘` 0.85, `간다` 0.75 | `나는 오늘 학교에 간다` |
-
-첫 step에서는 예측한 넷 가운데 확률이 낮은 `오늘`과 `간다`를 되돌린다.
-둘째 step에서 mask predictor는 채워진 `나는`과 `학교에`를 문맥으로 읽고 남은 두 자리를 다시 예측한다.
-표의 확률은 설명을 위해 만든 값이다.
-
-원논문의 실험에서 low-confidence remasking은 무작위 remasking보다 일관되게 좋았다.
-저자들은 이 방법이 AR 모델의 annealed sampling처럼 생성 문장의 다양성을 줄여 정확도를 높인다는 가설을 제시했다.
-
-### 2-3. 응답의 길이
-
-Instruction을 따르게 하는 supervised fine-tuning(SFT)에서 LLaDA는 prompt를 그대로 두고 응답의 token만 가린다.
-Mini-batch 안에서 짧은 응답은 뒤에 EOS(end of sequence) token을 채워 길이를 맞추고, mask predictor는 EOS도 다른 token처럼 예측한다.
-생성할 때는 미리 정한 길이만큼 `[MASK]`를 놓고 시작하고, 끝난 뒤 EOS 뒤의 token을 버린다.
-
-원논문은 이 방식의 문제를 하나 보고했다.
-SFT 데이터에 길이를 맞추려고 넣은 EOS가 많아서, low-confidence remasking을 쓰면 응답이 일찍 끝난다.
-응답을 32 token짜리 block으로 나눠 왼쪽 block부터 채우면 Instruct 모델의 GSM8K 정확도가 69.4에서 78.6으로 올랐다.
-
-Improved LLaDA(iLLaDA)는 SFT의 형식과 생성 방식을 함께 바꿨다.[^illada]
-
-| | LLaDA | iLLaDA |
-|---|---|---|
-| 사전학습 데이터 | 2.3조 token | 12조 token |
-| SFT에서 가리는 범위 | 응답 | Prompt, 응답, EOS 모두 |
-| SFT의 EOS | 짧은 응답 뒤에 여러 개를 채움 | 예제마다 하나 |
-| 생성하는 길이 | 미리 정한 길이 | `[MASK]` block을 붙여 가다 EOS에서 멈춤 |
-
-iLLaDA는 prompt 뒤에 `[MASK]` block 하나를 붙이고, 그 block 안에서 low-confidence remasking으로 token을 채운다.
-Block을 다 채웠을 때 EOS 같은 stop token이 있으면 멈추고, 없으면 새 block을 붙인다.
-최대 생성 길이에 닿으면 멈춘다.
-
-## 3. AR 모델과의 비교
-
-| | Autoregressive 모델 | Masked diffusion 언어 모델 |
-|---|---|---|
-| 학습 | 앞의 token으로 다음 token을 예측 | 가려진 token을 예측, 가리는 비율은 0과 1 사이 |
+| 학습 | 앞의 token으로 다음 token을 예측 | 가려진 token을 예측, 가리는 비율은 0%에서 100%까지 |
 | Attention | Causal mask | Mask 없음 |
 | 생성 순서 | 왼쪽에서 오른쪽 | 정해진 순서 없음 |
 | 모델을 실행하는 횟수 | 생성하는 token 수 | Sampling step 수 |
+| 응답 길이 | EOS가 나오면 멈춤 | 미리 정함 (iLLaDA는 block 단위로 늘림) |
 | KV cache | 씀 | 그대로는 쓸 수 없음 |
 
-Masked diffusion 언어 모델은 한 step에 여러 token을 채우므로, step 수를 token 수보다 적게 잡으면 모델을 실행하는 횟수가 줄어든다.
-대신 step마다 sequence 전체를 다시 계산한다.
-AR 모델은 앞 token의 key와 value를 KV cache에 저장해 두고 다시 쓰는데, LLaDA 원논문은 LLaDA가 KV cache와 호환되지 않는다고 밝혔다.
-이후 diffusion 언어 모델에 맞춘 cache 방법이 제안되었다.[^dkv]
-
-LLaDA 원논문은 생성 속도를 초당 생성 token 수로 쟀다.
-추론 최적화를 쓰지 않은 LLaDA 8B Base는 GSM8K와 Math에서 KV cache를 쓴 LLaMA3 8B Base와 비슷한 성능을 내면서 초당 생성 token 수가 각각 1.5배와 1.8배였다.
-MBPP에서는 LLaMA3 8B Base가 앞섰다.
-
-두 방식을 섞는 연구도 있다.
-Block diffusion은 sequence를 block으로 나누어, block 사이는 autoregressive로 block 안은 diffusion으로 생성한다.[^bd3]
+Diffusion LLM은 한 step에 여러 token을 채우므로, step 수를 token 수보다 적게 잡으면 모델을 실행하는 횟수가 줄어든다.
+AR LLM은 앞 token의 key와 value를 KV cache에 저장해 두고 다시 쓰지만, diffusion LLM은 양방향 attention을 쓰기 때문에 KV cache를 그대로 쓸 수 없다.
+dKV-Cache는 key와 value를 늦춰서 저장하는 delayed KV cache로 이를 diffusion LLM에 맞게 고쳤다.
+두 방식을 잇는 연구도 있다.
+Block diffusion은 block 사이는 autoregressive로, block 안은 diffusion으로 생성해서 길이가 정해지지 않은 생성과 KV cache를 쓸 수 있게 했다.
 Dream은 처음부터 학습하는 LLaDA와 달리, 사전학습한 AR 모델의 가중치에서 출발해 diffusion 언어 모델로 바꾼다.[^dream]
 
 [^survey]: Yu, R., Li, Q., & Wang, X. (2026). Discrete Diffusion in Large Language and Multimodal Models: A Survey. *Transactions on Machine Learning Research*. [논문](https://arxiv.org/abs/2506.13759).
-[^diffusion-lm]: Li, X. L., Thickstun, J., Gulrajani, I., Liang, P., & Hashimoto, T. B. (2022). Diffusion-LM Improves Controllable Text Generation. *NeurIPS*. [논문](https://arxiv.org/abs/2205.14217).
-[^d3pm]: Austin, J., Johnson, D. D., Ho, J., Tarlow, D., & van den Berg, R. (2021). Structured Denoising Diffusion Models in Discrete State-Spaces. *NeurIPS*. [논문](https://arxiv.org/abs/2107.03006).
-[^bert]: Devlin, J., Chang, M.-W., Lee, K., & Toutanova, K. (2019). BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding. *NAACL-HLT*. [논문](https://aclanthology.org/N19-1423/).
 [^mdlm]: Sahoo, S. S., Arriola, M., Schiff, Y., et al. (2024). Simple and Effective Masked Diffusion Language Models. *NeurIPS*. [논문](https://arxiv.org/abs/2406.07524).
 [^md4]: Shi, J., Han, K., Wang, Z., Doucet, A., & Titsias, M. K. (2024). Simplified and Generalized Masked Diffusion for Discrete Data. *NeurIPS*. [논문](https://arxiv.org/abs/2406.04329).
 [^radd]: Ou, J., Nie, S., Xue, K., et al. (2025). Your Absorbing Discrete Diffusion Secretly Models the Conditional Distributions of Clean Data. *ICLR*. [논문](https://arxiv.org/abs/2406.03736).
@@ -229,3 +530,5 @@ Dream은 처음부터 학습하는 LLaDA와 달리, 사전학습한 AR 모델의
 [^dkv]: Ma, X., Yu, R., Fang, G., & Wang, X. (2025). dKV-Cache: The Cache for Diffusion Language Models. *arXiv*. [논문](https://arxiv.org/abs/2505.15781).
 [^bd3]: Arriola, M., Gokaslan, A., Chiu, J. T., et al. (2025). Block Diffusion: Interpolating Between Autoregressive and Diffusion Language Models. *ICLR*. [논문](https://arxiv.org/abs/2503.09573).
 [^dream]: Ye, J., Xie, Z., Zheng, L., et al. (2025). Dream 7B: Diffusion Large Language Models. *arXiv*. [논문](https://arxiv.org/abs/2508.15487).
+[^maskgit]: Chang, H., Zhang, H., Jiang, L., Liu, C., & Freeman, W. T. (2022). MaskGIT: Masked Generative Image Transformer. *CVPR*. [논문](https://arxiv.org/abs/2202.04200).
+[^reversal]: Berglund, L., Tong, M., Kaufmann, M., et al. (2024). The Reversal Curse: LLMs trained on "A is B" fail to learn "B is A". *ICLR*. [논문](https://arxiv.org/abs/2309.12288).
