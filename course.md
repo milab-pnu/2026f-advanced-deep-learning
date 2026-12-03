@@ -18,7 +18,7 @@ weeks:
   - { n: 7, topic: "Inference Optimization 2", submissionUrl: "https://github.com/milab-pnu/2026f-advanced-deep-learning/discussions/5" }
   - { n: 8, topic: "Final Project Proposal — Open Peer Review", submissionUrl: "https://github.com/milab-pnu/2026f-advanced-deep-learning/discussions/6" }
   - { n: 9, topic: "Multi-/Omni-modal LLM", submissionUrl: "https://github.com/milab-pnu/2026f-advanced-deep-learning/discussions/8" }
-  - { n: 10, topic: "Diffusion Model, Diffusion LLM" }
+  - { n: 10, topic: "Diffusion Model, Diffusion LLM", submissionUrl: "https://github.com/milab-pnu/2026f-advanced-deep-learning/discussions/10" }
   - { n: 11, topic: "Flow Matching, Rectified Flow, Consistency Model" }
   - { n: 12, topic: "3D Representation & Generation: NeRF, Gaussian Splatting" }
   - { n: 13, topic: "Vision-Language-Action Model, World Model", submissionLinks: [{ label: "초청 특강 (조준호)", url: "https://drive.google.com/file/d/14mos0-JMv1W7-zb4nYl8FuZ4OLY-00rp/view?usp=sharing" }, { label: "과제 제출", url: "https://github.com/milab-pnu/2026f-advanced-deep-learning/discussions/7" }] }
