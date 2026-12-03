@@ -1005,6 +1005,46 @@ $L_0$에 해당하는 $t=1$도 같은 noise 예측 형태로 다룬다.
 논리의 순서대로 다시 놓으면 noise 예측 손실에 이르는 길은 네 걸음이다.
 Likelihood의 하한인 ELBO를 세우고, 그 하한을 단계별 KL divergence로 풀어 쓰고, 각 KL divergence의 정답 분포를 Bayes 규칙으로 계산한 뒤, 두 Gaussian 사이의 KL divergence를 noise의 제곱 오차로 줄였다.
 
+## 3. Improved DDPM
+
+Improved DDPM은 DDPM의 틀을 그대로 두고 세 가지를 바꿨다.[^improved]
+
+| | DDPM | Improved DDPM |
+|---|---|---|
+| 역방향 분산 | $\sigma_t^2$를 $\beta_t$나 $\tilde\beta_t$로 고정 | 신경망이 두 값 사이에서 정함 |
+| 손실 | $L_{\mathrm{simple}}$ | $L_{\mathrm{simple}}+\lambda L_{\mathrm{vlb}}$ |
+| Noise schedule | $\beta_t$를 선형으로 키움 | $\bar\alpha_t$를 cosine 꼴로 줄임 |
+
+먼저 분산이다.
+신경망은 noise 예측 $\epsilon_\theta$와 함께 값 $v$를 하나 더 내고, 분산은 이 값으로 정한다.
+
+$$
+\Sigma_\theta(x_t,t)=\exp\bigl(v\log\beta_t+(1-v)\log\tilde\beta_t\bigr).
+$$
+
+$v=1$이면 $\beta_t$이고 $v=0$이면 $\tilde\beta_t$여서, 분산은 DDPM이 시험한 두 값 사이에서 정해진다.
+$v$는 $x_t$의 원소마다 하나씩 나오므로 신경망의 출력 채널이 두 배가 된다.
+
+손실이 바뀐 것은 이 분산을 학습하기 위해서다.
+$L_{\mathrm{simple}}$은 noise의 제곱 오차여서 식에 분산이 들어 있지 않고, 이 손실로는 $v$를 학습할 수 없다.
+단계별 KL divergence에는 두 분포의 분산이 들어 있다.
+그래서 이 KL divergence들로 이루어진 $-\operatorname{ELBO}$ 전체, 곧 $L_{\mathrm{vlb}}=L_0+L_1+\cdots+L_T$를 $\lambda=0.001$의 작은 비중으로 더한다.
+$L_{\mathrm{vlb}}$의 기울기는 분산 쪽으로만 흐르게 막아 두어, noise 예측은 DDPM과 같이 $L_{\mathrm{simple}}$로 학습된다.
+
+마지막은 noise schedule이다.
+$64\times64$ 같은 낮은 해상도에서는 선형 schedule의 $\bar\alpha_t$가 필요 이상으로 빨리 0에 가까워져서, 뒤쪽 단계들의 입력이 이미 거의 noise다.
+Improved DDPM은 $\bar\alpha_t$를 직접 정했다.
+
+$$
+\bar\alpha_t=\frac{f(t)}{f(0)},\qquad
+f(t)=\cos^2\left(\frac{t/T+s}{1+s}\cdot\frac{\pi}{2}\right),\qquad s=0.008.
+$$
+
+이 $\bar\alpha_t$는 처음과 끝에서는 천천히 바뀌고 가운데에서는 거의 일정한 빠르기로 줄어든다.
+
+Improved DDPM은 이렇게 바꾼 모델의 log-likelihood가 좋아졌다고 보고했다.
+또 분산을 학습하면 생성할 때 신경망을 호출하는 횟수를 10분의 1 수준으로 줄여도 표본의 품질이 거의 떨어지지 않았다.
+
 지금까지 본 모델에는 두 가지 한계가 남는다.
 조건 없이 데이터 분포 전체에서 표본을 뽑으므로 어떤 이미지를 만들지 지정할 수 없고, 표본 하나를 만드는 데 신경망을 여러 번 차례로 호출해야 한다.
 
@@ -1014,3 +1054,4 @@ Likelihood의 하한인 ELBO를 세우고, 그 하한을 단계별 KL divergence
 [^ddpm]: Ho, J., Jain, A., & Abbeel, P. (2020). Denoising Diffusion Probabilistic Models. *NeurIPS*. [논문](https://arxiv.org/abs/2006.11239).
 [^vdm]: Kingma, D. P., Salimans, T., Poole, B., & Ho, J. (2021). Variational Diffusion Models. *NeurIPS*. [논문](https://arxiv.org/abs/2107.00630).
 [^reparam]: Kingma, D. P., & Welling, M. (2014). Auto-Encoding Variational Bayes. *ICLR*. [논문](https://arxiv.org/abs/1312.6114).
+[^improved]: Nichol, A. Q., & Dhariwal, P. (2021). Improved Denoising Diffusion Probabilistic Models. *ICML*. [논문](https://proceedings.mlr.press/v139/nichol21a.html).

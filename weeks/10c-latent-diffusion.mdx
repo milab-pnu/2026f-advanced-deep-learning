@@ -77,7 +77,7 @@ Stable Diffusion v1은 신경망 세 개로 이루어진다.
 |---|---|---|
 | VAE encoder | Image $x$ $(512\times512\times3)$ | Latent $z_0$ $(64\times64\times4)$ |
 | VAE decoder | Denoised latent $\tilde{z_0}$ $(64\times64\times4)$ | Generated image $\tilde{x}$ $(512\times512\times3)$ |
-| Text encoder | Token (77) | Text encoding $(77\times768)$ |
+| Text encoder | Token $(77)$ | Text encoding $(77\times768)$ |
 | U-Net | Noisy latent $z_t$ $(64\times64\times4)$, 시간 $t$, Text encoding | Noise 예측 $(64\times64\times4)$ |
 
 Text encoder는 이미지와 설명문의 쌍으로 contrastive 학습한 CLIP의 text encoder다.[^clip]
@@ -222,11 +222,11 @@ Transformer block(아래 표의 Tr)은 self-attention, cross-attention, feed-for
 Text encoder도 이미 학습된 CLIP에서 가져와 고정하므로, 이 단계에서 가중치가 바뀌는 것은 U-Net뿐이다.
 학습의 한 step은 다음 차례로 진행된다.
 
-1. VAE encoder가 학습 이미지 $x$ ($512\times512\times3$)를 latent ($64\times64\times4$)로 바꾸고, 여기에 정해 둔 scaling 값을 곱한 것을 $z_0$로 쓴다.
-2. Text encoder가 이미지의 설명문을 text encoding $c$ ($77\times768$)로 바꾼다. 이때 열 번에 한 번꼴로는 설명문을 비운 채로 넣는다.
-3. 1부터 1,000 사이에서 시간 $t$를 하나 뽑고, noise $\epsilon$ ($64\times64\times4$)을 표준 Gaussian에서 뽑는다.
-4. $z_t=\sqrt{\bar\alpha_t}z_0+\sqrt{1-\bar\alpha_t}\epsilon$ ($64\times64\times4$)을 만든다.
-5. U-Net이 $z_t$, $t$, $c$를 받아 noise 예측 $\epsilon_\theta(z_t,t,c)$ ($64\times64\times4$)를 낸다.
+1. VAE encoder가 학습 이미지 $x$ $(512\times512\times3)$를 latent $(64\times64\times4)$로 바꾸고, 여기에 정해 둔 scaling 값을 곱한 것을 $z_0$로 쓴다.
+2. Text encoder가 이미지의 설명문을 text encoding $c$ $(77\times768)$로 바꾼다. 이때 열 번에 한 번꼴로는 설명문을 비운 채로 넣는다.
+3. 1부터 1,000 사이에서 시간 $t$를 하나 뽑고, noise $\epsilon$ $(64\times64\times4)$을 표준 Gaussian에서 뽑는다.
+4. $z_t=\sqrt{\bar\alpha_t}z_0+\sqrt{1-\bar\alpha_t}\epsilon$ $(64\times64\times4)$을 만든다.
+5. U-Net이 $z_t$, $t$, $c$를 받아 noise 예측 $\epsilon_\theta(z_t,t,c)$ $(64\times64\times4)$를 낸다.
 6. 예측과 $\epsilon$의 차이의 제곱을 16,384개 원소에 대해 평균한 것이 손실이고, 이 손실로 U-Net의 가중치를 갱신한다.
 
 2번에서 설명문을 비우는 것은 classifier-free guidance(CFG)를 쓰기 위해서다.
@@ -244,13 +244,13 @@ VAE를 학습할 때 KL penalty를 아주 약하게 걸기 때문에, encoder가
 생성에는 VAE encoder를 쓰지 않는다.
 문장 하나로 이미지 한 장을 만드는 과정은 다음과 같다.<Sidenote>아래 차례는 Diffusers의 [Stable Diffusion pipeline 코드](https://github.com/huggingface/diffusers/blob/v0.35.1/src/diffusers/pipelines/stable_diffusion/pipeline_stable_diffusion.py)를 따른 것이다. 이 구현의 기본값은 step 수 50, guidance scale 7.5이고, 3번의 두 예측은 입력 둘을 한 batch로 묶어 U-Net을 한 번 실행해 얻는다.</Sidenote>
 
-1. Text encoder가 prompt를 text encoding $c$ ($77\times768$)로 바꾼다. 빈 문장도 같은 방법으로 $\varnothing$ ($77\times768$)으로 바꾼다. 이 계산은 처음에 한 번만 한다.
-2. 표준 Gaussian에서 latent $z_T$ ($64\times64\times4$)를 뽑는다.
-3. U-Net을 두 번 호출한다. 같은 latent와 시간에 한 번은 $c$를, 한 번은 $\varnothing$을 넣어 $\epsilon_c$와 $\epsilon_u$ (각각 $64\times64\times4$)를 얻는다.
-4. 두 예측을 $\epsilon_{\mathrm{cfg}}=\epsilon_u+s(\epsilon_c-\epsilon_u)$ ($64\times64\times4$)로 결합한다.
-5. Sampler가 현재 latent와 $\epsilon_{\mathrm{cfg}}$로 다음 latent ($64\times64\times4$)를 계산한다.
-6. 3번부터 5번까지를 정해 둔 step 수만큼 되풀이해 $z_0$ ($64\times64\times4$)를 얻는다.
-7. $z_0$를 학습할 때 곱한 scaling 값으로 나눈 뒤 VAE decoder에 넣어 이미지 ($512\times512\times3$)를 얻는다.
+1. Text encoder가 prompt를 text encoding $c$ $(77\times768)$로 바꾼다. 빈 문장도 같은 방법으로 $\varnothing$ $(77\times768)$으로 바꾼다. 이 계산은 처음에 한 번만 한다.
+2. 표준 Gaussian에서 latent $z_T$ $(64\times64\times4)$를 뽑는다.
+3. U-Net을 두 번 호출한다. 같은 latent와 시간에 한 번은 $c$를, 한 번은 $\varnothing$을 넣어 $\epsilon_c$와 $\epsilon_u$ (각각 $64\times64\times4)$를 얻는다.
+4. 두 예측을 $\epsilon_{\mathrm{cfg}}=\epsilon_u+s(\epsilon_c-\epsilon_u)$ $(64\times64\times4)$로 결합한다.
+5. Sampler가 현재 latent와 $\epsilon_{\mathrm{cfg}}$로 다음 latent $(64\times64\times4)$를 계산한다.
+6. 3번부터 5번까지를 정해 둔 step 수만큼 되풀이해 $z_0$ $(64\times64\times4)$를 얻는다.
+7. $z_0$를 학습할 때 곱한 scaling 값으로 나눈 뒤 VAE decoder에 넣어 이미지 $(512\times512\times3)$를 얻는다.
 
 Step 수가 50이면 U-Net을 100번 호출하고, text encoder와 VAE decoder는 한 번씩만 호출한다.
 되풀이하는 계산이 모두 $64\times64\times4$ 크기에서 이루어지는 것이 latent diffusion이 비용을 줄이는 방식이다.
@@ -312,7 +312,7 @@ Noise는 픽셀이 아니라 latent에 섞으며, 그 뒤의 계산도 모두 la
 <figcaption>Text-to-image와 image-to-image의 출발점. 상자는 배열의 크기, 화살표는 연산이다. 파란 글자는 학습된 신경망을 쓰는 연산이다.</figcaption>
 </figure>
 
-먼저 VAE encoder로 원본 이미지($512\times512\times3$)를 latent $z_{\mathrm{in}}$($64\times64\times4$)으로 바꾼다.
+먼저 VAE encoder로 원본 이미지$(512\times512\times3)$를 latent $z_{\mathrm{in}}$ $(64\times64\times4)$으로 바꾼다.
 그리고 시간 $t_0$를 하나 골라, 학습할 때와 같은 식으로 그 시간에 해당하는 만큼 noise를 섞는다.
 
 $$
@@ -356,10 +356,10 @@ Prompt-to-Prompt는 첫 이미지를 생성할 때의 cross-attention map을 둘
 
 | | 학습 | 생성 |
 |---|---|---|
-| $z_t$ ($64\times64\times4$) | 편집된 이미지의 latent $z_Y$에 noise를 섞은 것 | 순수한 noise $z_T$에서 출발해 step마다 바뀌는 latent |
-| 이미지 조건 $z_I$ ($64\times64\times4$) | 원본 이미지 $I$의 latent | 학습과 같음 |
-| 텍스트 조건 ($77\times768$) | 지시 $c$의 text encoding | 학습과 같음 |
-| 출력 ($64\times64\times4$) | Noise 예측. 섞은 noise와 비교해 손실을 구함 | Noise 예측. Sampler가 다음 step의 latent를 만드는 데 씀 |
+| $z_t$ $(64\times64\times4)$ | 편집된 이미지의 latent $z_Y$에 noise를 섞은 것 | 순수한 noise $z_T$에서 출발해 step마다 바뀌는 latent |
+| 이미지 조건 $z_I$ $(64\times64\times4)$ | 원본 이미지 $I$의 latent | 학습과 같음 |
+| 텍스트 조건 $(77\times768)$ | 지시 $c$의 text encoding | 학습과 같음 |
+| 출력 $(64\times64\times4)$ | Noise 예측. 섞은 noise와 비교해 손실을 구함 | Noise 예측. Sampler가 다음 step의 latent를 만드는 데 씀 |
 
 <figure class="lecture-figure lecture-figure--wide">
 <svg viewBox="0 0 950 424" role="img" aria-label="위쪽은 학습이다. 512×512×3 편집된 이미지 Y를 VAE encoder로 64×64×4 latent z_Y로 바꾸고 noise를 섞어 64×64×4 latent z_t를 만든다. 여기에 이미지 조건을 채널 방향으로 이어 붙인 64×64×8 배열을 U-Net에 넣어 64×64×4 noise 예측을 얻고, 섞은 noise와 비교한다. 가운데는 학습과 생성에 똑같이 들어가는 두 조건이다. 512×512×3 원본 이미지 I를 VAE encoder로 바꾼 64×64×4 latent z_I가 이미지 조건이고, 지시 c의 77×768 text encoding은 cross-attention으로 U-Net에 들어간다. 아래쪽은 생성이다. 순수한 noise에서 출발한 64×64×4 latent z_t에 이미지 조건을 이어 붙여 64×64×8 배열을 만들고 U-Net으로 64×64×4 noise 예측을 얻는다. Sampler가 이 예측으로 다음 step의 latent를 만들며 이를 반복하고, 마지막 z_0를 VAE decoder로 512×512×3 편집 결과로 바꾼다." xmlns="http://www.w3.org/2000/svg" font-family="ui-sans-serif, system-ui, sans-serif">
