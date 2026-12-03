@@ -64,6 +64,10 @@ Diffusion-LM은 우선 각 token의 학습 가능한 embedding을 중심으로 �
 
 Discrete 접근은 token ID 숫자에 noise를 더하지 않는다.
 대신 한 기호가 다른 상태로 바뀔 확률을 정하고, mask는 그렇게 정할 수 있는 손상 방식 중 하나다.
+이미지의 Gaussian noise에 해당하는 것을 텍스트에서 찾기는 쉽지 않다.
+Token을 다른 무작위 token으로 바꾸면 그 token도 뜻을 가진 단어여서, 모델은 어느 자리가 손상되었는지부터 가려내야 한다.
+`[MASK]`는 아무 뜻이 없는 전용 기호라서 손상된 자리가 그대로 드러난다.
+[스탠퍼드 CME 296의 대응 그림](https://cme296.stanford.edu/slides/spring26-cme296-lecture8.pdf#page=78)은 noise가 섞인 이미지와 mask된 문장을 나란히 놓는다.
 
 예를 들어 원래 문장이 `나는 오늘 학교에 간다`라고 하자.
 Forward 과정에서 둘째와 넷째 token을 가리면 `나는 [MASK] 학교에 [MASK]`가 되고, 끝까지 가리면 네 자리 모두 `[MASK]`가 된다.
@@ -253,6 +257,8 @@ LLaDA 원논문의 측정에서 추론 최적화를 쓰지 않은 LLaDA 8B Base�
 MBPP에서는 LLaMA3 쪽이 앞섰다.
 
 두 방식을 잇는 길도 있다.
+Block diffusion은 sequence를 block으로 나누어, block 사이는 autoregressive로 block 안은 diffusion으로 생성한다.[^bd3]
+가중치를 물려받는 방법도 있다.
 처음부터 diffusion 모델을 학습하는 LLaDA와 달리, Dream은 사전학습한 AR 모델의 가중치에서 출발해 diffusion 언어 모델로 바꾼다.[^dream]
 어떤 방식이 나은지는 품질뿐 아니라 학습 비용, 생성 길이, 지연 시간, 처리량, infilling 같은 task를 함께 놓고 비교해야 한다.
 
@@ -266,4 +272,5 @@ MBPP에서는 LLaMA3 쪽이 앞섰다.
 [^llada]: Nie, S., Zhu, F., You, Z., et al. (2025). Large Language Diffusion Models. *NeurIPS*. [논문](https://arxiv.org/abs/2502.09992).
 [^illada]: Nie, S., Min, Q., Xu, S., et al. (2026). Improved Large Language Diffusion Models. *arXiv*. [논문](https://arxiv.org/abs/2606.25331).
 [^dkv]: Ma, X., Yu, R., Fang, G., & Wang, X. (2025). dKV-Cache: The Cache for Diffusion Language Models. *arXiv*. [논문](https://arxiv.org/abs/2505.15781).
+[^bd3]: Arriola, M., Gokaslan, A., Chiu, J. T., et al. (2025). Block Diffusion: Interpolating Between Autoregressive and Diffusion Language Models. *ICLR*. [논문](https://arxiv.org/abs/2503.09573).
 [^dream]: Ye, J., Xie, Z., Zheng, L., et al. (2025). Dream 7B: Diffusion Large Language Models. *arXiv*. [논문](https://arxiv.org/abs/2508.15487).

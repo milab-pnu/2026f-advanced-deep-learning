@@ -17,6 +17,11 @@ Diffusion model은 무작위 noise에서 출발해 noise를 조금씩 걷어 내
 Noise를 더하는 규칙이 미리 정해져 있어서, 그 규칙대로 noise를 뽑아 더하기만 하면 된다.
 아래쪽 reverse 화살표에 붙은 learned는 반대 방향의 한 단계를 신경망이 학습해서 수행한다는 뜻이다.
 
+생성의 출발점으로 Gaussian noise를 쓰는 이유는 세 가지다.
+첫째, Gaussian noise는 뽑기 쉽다.
+둘째, 뽑을 때마다 값이 달라서 같은 모델이 매번 다른 이미지를 만든다.
+셋째, Gaussian은 서로 더하거나 조건을 걸어도 Gaussian으로 남아서, 유도에 필요한 분포들을 식으로 계산할 수 있다.
+
 Noise를 조금씩 더하는 forward process를 정해 두고 그 역방향을 신경망으로 학습한다는 틀은 Sohl-Dickstein 등이 제안했다.[^sohl]
 비평형 열역학에서 가져온 것은 한 분포를 여러 단계에 걸쳐 천천히 다른 분포로 바꾼다는 생각이다.
 데이터 분포의 구조를 조금씩 무너뜨리면 마지막에는 Gaussian처럼 다루기 쉬운 분포가 남는다.
@@ -928,6 +933,10 @@ $$
 $L_{\mathrm{simple}}$은 이 $-\operatorname{ELBO}(x_0)$에서 $L_T$를 빼고 각 단계의 가중치를 없앤 것이다.
 $L_0$에 해당하는 $t=1$도 같은 noise 예측 형태로 다룬다.
 그래서 $L_{\mathrm{simple}}$은 ELBO와 정확히 같은 값이 아니라, 단계별 비중을 바꾼 변형이다.
+
+돌아보면 noise 예측 손실에 이르는 길은 네 걸음이다.
+Likelihood의 하한인 ELBO를 세우고, 그 하한을 단계별 KL divergence로 풀어 쓰고, 각 KL divergence의 정답 분포를 Bayes 규칙으로 계산한 뒤, 두 Gaussian 사이의 KL divergence를 noise의 제곱 오차로 줄였다.
+[스탠퍼드 CME 296의 유도 요약](https://cme296.stanford.edu/slides/spring26-cme296-lecture1.pdf#page=82)이 이 네 걸음을 한 장에 정리했다.
 
 [^survey]: Yang, L., Zhang, Z., Song, Y., et al. (2024). Diffusion Models: A Comprehensive Survey of Methods and Applications. *ACM Computing Surveys*, 56(4), 105:1–105:39. [논문](https://arxiv.org/abs/2209.00796).
 [^sohl]: Sohl-Dickstein, J., Weiss, E. A., Maheswaranathan, N., & Ganguli, S. (2015). Deep Unsupervised Learning using Nonequilibrium Thermodynamics. *ICML*. [논문](https://arxiv.org/abs/1503.03585).
