@@ -6,9 +6,12 @@ order: 4
 
 import diffusionLmOverview from "./assets/week10-diffusion-lm-overview.png";
 import mdlmMaskedLoss from "./assets/week10-mdlm-masked-loss.png";
+import lladaDenoising from "./assets/week10-llada-denoising.gif";
 
 문장 가운데 두 단어가 비어 있다면 왼쪽과 오른쪽 문맥이 모두 단서가 된다.
 Masked diffusion 언어 모델은 여러 자리가 가려진 문장을 복원하는 법을 배우고, 생성할 때는 먼저 채운 token을 단서로 남은 자리를 다시 예측한다.[^survey]
+
+<Figure src={lladaDenoising.src} alt="LLaDA가 인공지능을 설명하는 영어 문단을 생성하는 과정. 빈 화면에서 시작해 쉼표, to, is 같은 token이 문단 곳곳에 흩어져 먼저 나타나고, step이 지날수록 그 사이의 빈자리가 채워져 Artificial intelligence (AI) refers to로 시작하는 문단이 완성된다. 먼저 나타난 token은 옅은 파란색, 나중에 나타난 token은 짙은 파란색이다." caption="LLaDA가 문단을 생성하는 과정. Token이 왼쪽부터 차례로가 아니라 문단 곳곳에서 채워진다. 색이 짙을수록 나중에 채워진 token이다." source="ML-GSAI, LLaDA 프로젝트 페이지" wide />
 
 ## 1. 텍스트의 생성과 손상
 
@@ -28,54 +31,52 @@ $$
 
 ### 1-2. Continuous와 discrete 상태
 
-Diffusion에서 continuous와 discrete는 우선 모델이 손상시키는 **상태의 종류**를 말한다.
-이미지 DDPM은 실수 벡터에 Gaussian noise를 더하므로 continuous-state diffusion이다.
-시간을 여러 개의 정수 단계로 나눴더라도 상태의 값은 연속이다.
-반면 discrete-state diffusion은 가능한 상태와 그 상태 사이의 전이 확률을 정의한다.[^d3pm]
+Diffusion model은 forward 과정에서 손상시키는 값의 종류에 따라 둘로 나뉜다.
+Continuous-state diffusion은 실수 벡터에 Gaussian noise를 더하고, discrete-state diffusion은 정해진 개수의 상태 가운데 하나를 다른 상태로 바꾼다.[^d3pm]
+이미지 DDPM은 continuous-state diffusion이다.<Sidenote>이미지의 diffusion이 모두 continuous-state인 것은 아니다. D3PM은 CIFAR-10의 pixel 값을 이산 상태로 두고 이미지도 생성했고, [VQ-Diffusion](https://arxiv.org/abs/2111.14822)은 VQ-VAE가 만든 이산 token을 mask와 치환으로 손상시키는 text-to-image 모델이다.</Sidenote>
+텍스트에는 두 방식이 모두 쓰인다.[^diffusion-lm]
+아래 표에서 $L$은 token 수, $d$는 embedding의 차원, $V$는 vocabulary의 크기다.
 
-텍스트에서도 두 접근이 모두 가능하다.[^diffusion-lm]
-
-| 구분 | Continuous-state 언어 diffusion | Discrete-state 언어 diffusion |
+| | Continuous-state | Discrete-state |
 |---|---|---|
-| 모델이 다루는 상태 | token의 연속 embedding 벡터 | token이나 mask 같은 이산 기호 |
-| Forward 손상 | 예를 들어 벡터에 Gaussian noise 추가 | 예를 들어 token을 mask로 대체 |
-| 생성 결과 | 연속 벡터를 token으로 변환 | token 확률을 예측해 기호를 선택 |
+| 손상시키는 값 | Token의 embedding $(L\times d)$ | Token $(L)$ |
+| Forward 과정 | Gaussian noise를 더함 | Token을 `[MASK]`나 다른 token으로 바꿈 |
+| 모델의 출력 | 깨끗한 embedding의 예측 $(L\times d)$ | 각 자리의 token 확률 $(L\times V)$ |
+| Token을 얻는 방법 | 마지막에 벡터를 token으로 바꿈 | 확률에서 token을 고름 |
 | 예 | Diffusion-LM | D3PM, LLaDA |
 
-Continuous 접근에서 `고양이` token을 embedding 벡터로 바꾼 뒤 벡터에 noise를 더하면, 중간 상태는 어느 단어 하나의 ID가 아니라 실수 벡터다.
-Diffusion-LM은 우선 각 token의 학습 가능한 embedding을 중심으로 작은 Gaussian noise를 더해 연속 시작 상태 $x_0$를 뽑는다.
-그다음 $x_0$에 단계별 noise를 섞는다.
-모델은 손상된 벡터에서 $x_0$를 추정하도록 학습한다.
-생성할 때 모델은 연속 noise 벡터에서 출발해 벡터를 반복해서 갱신한다.
-마지막에는 그 벡터들을 어휘의 기호로 바꾸는 decoding 단계가 필요하다.
-예를 들어 Diffusion-LM은 각 위치의 최종 벡터에서 token 확률을 계산하고 가장 확률이 높은 token을 선택하는 rounding을 사용한다.
-확률이 비슷한 두 후보의 경계에서는 벡터의 작은 변화가 다른 token 선택으로 이어질 수도 있다.
-이 변환을 어떻게 학습하고 처리할지가 continuous 접근의 별도 설계 문제다.
+Diffusion-LM은 token $(L)$을 학습되는 embedding $(L\times d)$로 바꾸고, 여기에 Gaussian noise를 더한다.
+원논문의 설정은 $L=64$이고, $d$는 데이터셋에 따라 16 또는 128이다.
+Transformer는 noisy embedding $x_t$ $(L\times d)$를 받아 깨끗한 embedding $x_0$ $(L\times d)$를 예측한다.
+생성은 Gaussian noise $x_T$ $(L\times d)$에서 시작해 $x_0$까지 가고, 마지막에 각 자리의 벡터를 가장 확률이 높은 token으로 바꾼다.
+이 마지막 변환을 rounding이라 한다.
+원논문은 모델이 만든 $x_0$가 어느 한 단어의 embedding에 정확히 놓이지 않는 문제를 보고했고, 생성 중간에도 예측한 벡터를 가장 가까운 단어의 embedding으로 옮기는 clamping으로 이를 줄였다.
 
-<Figure src={diffusionLmOverview.src} alt="연속 Gaussian noise 벡터가 여러 denoising 단계를 거쳐 단어 벡터가 되고 텍스트로 바뀐다. 아래에는 문장 구조 조건을 제공하는 classifier가 연결되어 있다." caption="연속 벡터에서 텍스트를 생성하는 Diffusion-LM. 위쪽은 noise에서 단어 벡터로 이동하는 경로이고, 아래 classifier는 원하는 문장 구조를 추가로 반영하는 선택적 제어다." source="Li et al. (2022), Figure 1 · CC BY 4.0" wide />
+<Figure src={diffusionLmOverview.src} alt="Gaussian noise 벡터 x_T가 여러 denoising step을 거쳐 x_0가 되고, rounding으로 텍스트 w로 바뀐다. 아래에는 문장 구조 조건을 주는 classifier가 연결되어 있다." caption="Diffusion-LM의 생성. Noise x_T에서 x_0까지 간 뒤 rounding으로 텍스트 w를 얻는다. 아래의 classifier는 문장 구조 같은 조건을 넣을 때 쓴다." source="Li et al. (2022), Figure 1 · CC BY 4.0" wide />
 
-[그림 원문](https://arxiv.org/abs/2205.14217) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
-그림에서 $x_T,\ldots,x_0$는 연속 벡터이고 $w$는 최종 텍스트다.
+아래부터는 discrete-state 방식만 다룬다.
 
 ### 1-3. Mask를 이용한 이산 손상
 
-Discrete 접근은 token ID 숫자에 noise를 더하지 않는다.
-대신 한 기호가 다른 상태로 바뀔 확률을 정하고, mask는 그렇게 정할 수 있는 손상 방식 중 하나다.
-이미지의 Gaussian noise에 해당하는 것을 텍스트에서 찾기는 쉽지 않다.
-Token을 다른 무작위 token으로 바꾸면 그 token도 뜻을 가진 단어여서, 모델은 어느 자리가 손상되었는지부터 가려내야 한다.
-`[MASK]`는 아무 뜻이 없는 전용 기호라서 손상된 자리가 그대로 드러난다.
+Discrete-state diffusion은 token에 noise를 더하지 않고, 각 token이 step마다 다른 상태로 바뀔 확률을 정한다.
+여기서 다루는 손상은 token을 `[MASK]`로 바꾸는 것이다.
+원래 문장이 `나는 오늘 학교에 간다`이고 어절 하나가 token 하나라고 하자.
 
-예를 들어 원래 문장이 `나는 오늘 학교에 간다`라고 하자.
-Forward 과정에서 둘째와 넷째 token을 가리면 `나는 [MASK] 학교에 [MASK]`가 되고, 끝까지 가리면 네 자리 모두 `[MASK]`가 된다.
+| Forward 과정 | Token $(4)$ |
+|---|---|
+| 시작 | `나는 오늘 학교에 간다` |
+| 중간 | `나는 [MASK] 학교에 [MASK]` |
+| 끝 | `[MASK] [MASK] [MASK] [MASK]` |
 
-실제 token은 단어나 띄어쓰기 단위와 일치하지 않을 수 있지만, 여기서는 어절 하나를 token 하나처럼 다룬다.
-한 번 mask가 된 위치가 계속 mask로 남는 과정을 absorbing-mask 과정이라 한다.
-손상 확률은 시간에 따라 정해진다.
-생성 과정은 충분히 손상된 상태에서 출발해 역방향으로 token을 복원하도록 설계한다.
+한 번 `[MASK]`가 된 자리는 끝까지 `[MASK]`로 남는다.
+이런 손상을 absorbing mask라 한다.
+생성은 모든 자리가 `[MASK]`인 상태에서 출발해 token을 복원한다.
 
-전이 확률을 행렬로 쓰면 mask 외의 손상 방식도 같은 틀에서 나타낼 수 있다.
-가능한 상태를 `A`, `B`, `M` 세 가지로 줄이고, 행은 이전 상태, 열은 다음 상태라고 하자.
+D3PM은 손상을 전이 행렬 $Q$ $(K\times K)$로 쓴다.
+$K$는 상태의 수이고, vocabulary에 `[MASK]`를 더한 $V+1$이다.
+$Q$의 $i$행 $j$열은 한 step에서 상태 $i$가 상태 $j$로 바뀔 확률이다.
+상태가 `A`, `B`, `[MASK]` 셋뿐일 때 absorbing mask의 전이 행렬은 예를 들어 다음과 같다.
 
 $$
 Q=\begin{pmatrix}
@@ -85,34 +86,35 @@ Q=\begin{pmatrix}
 \end{pmatrix}.
 $$
 
-첫 행은 `A`가 `A`에 머물 확률 0.8과 `M`으로 바뀔 확률 0.2를 나타낸다.
-마지막 행에서는 mask가 mask로 남을 확률이 1이다.
-같은 $Q$를 두 단계 연속 쓰면 처음 `A`였던 위치가 여전히 `A`일 확률은 $0.8^2=0.64$다.
-서로 다른 단계의 전이 행렬을 곱하면 그 단계들을 거친 누적 전이를 얻는다.
-D3PM은 이처럼 전이 행렬을 설계해 mask뿐 아니라 균등한 무작위 치환 같은 다른 이산 손상도 표현한다.
-그리고 텍스트 실험에서는 여러 전이 가운데 absorbing mask가 가장 좋은 결과를 냈다.
+첫 행은 `A`가 `A`로 남을 확률이 0.8, `[MASK]`로 바뀔 확률이 0.2라는 뜻이다.
+마지막 행은 `[MASK]`가 `[MASK]`로 남을 확률이 1이라는 뜻이다.
+여러 step을 거친 전이는 행렬의 곱이어서, 두 step 뒤에도 `A`가 `A`로 남을 확률은 $0.8^2=0.64$다.
+$Q$를 다르게 두면 token을 무작위의 다른 token으로 바꾸는 손상도 같은 틀로 쓸 수 있다.
+D3PM의 텍스트 실험에서는 absorbing mask가 가장 좋은 결과를 냈다.
 
 ## 2. Masked diffusion의 학습과 생성
 
-### 2-1. 학습 목표
+Absorbing mask로 학습한 대규모 언어 모델이 LLaDA다.[^llada]
+신경망은 Transformer 하나이고, 원논문은 이를 mask predictor라 부른다.
 
-D3PM은 이미지 DDPM과 같은 틀로 학습한다.
-원래 sequence $x_0$를 알면, 손상된 $x_t$의 한 단계 전 상태가 무엇이었을지에 대한 분포 $q(x_{t-1}\mid x_t,x_0)$를 전이 행렬로 계산할 수 있다.
-모델은 $x_t$를 보고 각 위치의 원래 token의 확률 $p_\theta(x_0\mid x_t)$를 예측하고, 이 예측으로 모델의 역방향 전이 $p_\theta(x_{t-1}\mid x_t)$를 만든다.
-학습은 단계마다 두 분포 사이의 KL divergence를 줄이며, 이 KL divergence를 모든 단계에 대해 더한 것이 변분 목적함수다.
-원논문은 여기에 원래 token을 직접 맞히는 보조 cross-entropy 손실을 더했다.
+| 신경망 | 입력 | 출력 |
+|---|---|---|
+| Mask predictor | 일부가 `[MASK]`인 token $x_t$ $(L)$ | 각 자리의 token 확률 $(L\times V)$ |
 
-손상을 absorbing mask로 한정하면 학습 목표가 단순해진다.
-일반적인 전이에서는 $x_t$의 어느 위치든 다른 token으로 바뀌었을 수 있어서, 모델은 모든 위치의 원래 token을 추정해야 한다.
-Absorbing mask에서는 token이 mask로 바뀌거나 그대로 남는 두 경우뿐이다.
-그래서 $x_t$에서 mask가 아닌 token은 원래 token 그대로이고, 모델이 맞혀야 할 것은 가려진 위치뿐이다.
-이 경우 단계별 KL divergence를 모두 더한 변분 목적함수는, 가려진 위치의 cross-entropy에 가리는 비율에 따른 가중치를 곱한 꼴로 정리된다.[^mdlm]
-즉 가리는 비율을 바꿔 가며 가려진 위치의 정답 token을 예측하고, 비율별 예측 오차에 가중치를 주어 합친다.
+LLaDA 8B는 파라미터가 80억 개이고, $V$는 126,464, 사전학습의 $L$은 4,096이다.
+2.3조 개의 token으로 처음부터 학습했다.
+Attention에 causal mask를 쓰지 않으므로 각 자리가 왼쪽과 오른쪽의 token을 모두 읽는다.
 
-LLaDA는 이 방법으로 대규모 언어 모델을 학습했다.[^llada]
-8B Transformer를 2.3조 token으로 처음부터 학습한 것이다.
-사전학습에서 LLaDA는 $t$를 0과 1 사이에서 균일하게 뽑고, 각 token을 독립적으로 확률 $t$로 mask한다.
-원래 sequence를 $x_0$, 손상된 sequence를 $x_t$, mask token을 $\mathrm{M}$이라 하면 손실은 다음과 같다.
+### 2-1. 학습
+
+학습의 한 step은 다음과 같다.
+
+1. 학습 문장 $x_0$ $(L)$을 고르고, $t$를 0과 1 사이에서 균일하게 뽑는다.
+2. 각 token을 서로 독립으로 확률 $t$로 `[MASK]`로 바꿔 $x_t$ $(L)$을 만든다.
+3. Mask predictor에 $x_t$를 넣어 각 자리의 token 확률 $(L\times V)$를 얻는다.
+4. `[MASK]`인 자리에서만 정답 token의 cross-entropy를 계산하고, $1/t$를 곱한다.
+
+Mask token을 $\mathrm{M}$이라 하면 손실은 다음과 같다.
 
 $$
 L(\theta)=\mathbb{E}_{t,x_0,x_t}\!\left[
@@ -121,142 +123,99 @@ L(\theta)=\mathbb{E}_{t,x_0,x_t}\!\left[
 \right].
 $$
 
-지시 함수 $\mathbf{1}[\cdot]$는 해당 위치가 mask이면 1, 아니면 0이다.
-그래서 손실은 가려진 위치에서만 계산된다.
-모델은 남아 있는 양쪽 문맥을 보고, 가려진 위치마다 정답 token의 확률을 높이도록 학습한다.
+$\mathbf{1}[\cdot]$는 그 자리가 `[MASK]`이면 1, 아니면 0이다.
+가려지지 않은 token은 손실에 들어가지 않고, 가려진 자리를 맞히는 문맥으로만 쓰인다.
 
-<Figure src={mdlmMaskedLoss.src} alt="아래 원문은 Masked diffusion for discrete data이고, 가운데 강조된 입력에는 첫째와 넷째 token이 mask로 바뀌어 있다. 모델 위쪽에서 그 두 위치의 예측이 빨간 화살표로 강조된다." caption="아래 노란 줄이 원문이고 가운데 진한 줄이 모델에 넣는 손상된 입력이다. 가려진 첫째 자리에서는 ‘Masked’, 넷째 자리에서는 ‘discrete’의 예측 확률이 손실에 들어간다. 나머지 세 단어는 두 자리를 맞힐 문맥으로 쓰인다." source="Sahoo et al. (2024), Figure 1 · CC BY 4.0 · 왼쪽 학습 도식만 발췌" wide />
+<Figure src={mdlmMaskedLoss.src} alt="아래 원문은 Masked diffusion for discrete data이고, 가운데 강조된 입력에는 첫째와 넷째 token이 mask로 바뀌어 있다. 모델 위쪽에서 그 두 위치의 예측이 빨간 화살표로 강조된다." caption="아래 노란 줄이 원문 x_0, 가운데 진한 줄이 mask predictor에 넣는 x_t다. [MASK]인 첫째와 넷째 자리의 예측만 손실에 들어간다." source="Sahoo et al. (2024), Figure 1 · CC BY 4.0 · 왼쪽 학습 도식만 발췌" wide />
 
-[그림 원문](https://arxiv.org/html/2406.07524v2) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
-$1/t$는 noise 수준에 따라 손실에 주는 가중치다.
-$t$는 각 token이 mask될 확률이자 mask 비율의 기댓값이다.
-가령 길이가 100인 sequence에서 $t=0.1$이면 평균 10개, $t=0.5$이면 평균 50개 위치가 가려진다.
-각 위치의 손실이 1이라고 가정하면 가려진 위치의 손실 합의 기댓값은 각각 10과 50이고, $1/t$를 곱한 기댓값은 둘 다 100이다.
-즉 $t$가 작으면 손실에 참여하는 위치가 적어지는 만큼 가중치가 커진다.
-가령 $t=0.5$이고 가려진 두 위치의 정답 token 확률이 각각 0.8과 0.25라면, 자연로그를 쓰는 이 한 표본의 손실은 $-2(\log 0.8+\log 0.25)\approx3.22$다.
-이 값은 두 위치의 log probability를 합한 다음 $1/t=2$를 곱한 것이다.
+$1/t$는 임의로 붙인 가중치가 아니다.
+D3PM은 DDPM처럼, 원래 문장을 알 때의 역방향 분포 $q(x_{t-1}\mid x_t,x_0)$와 모델의 $p_\theta(x_{t-1}\mid x_t)$ 사이의 KL divergence를 step마다 더해 학습했다.
+MDLM, MD4, RADD는 손상이 absorbing mask이면 이 합이 가려진 자리의 cross-entropy에 가중치를 곱한 꼴로 정리되고, 그 값이 negative log-likelihood의 상한임을 보였다.[^mdlm][^md4][^radd]
+각 token이 가려질 확률이 $t$인 LLaDA의 설정에서는 그 가중치가 $1/t$다.
+길이 100인 문장에서 $t=0.1$이면 평균 10자리, $t=0.5$이면 평균 50자리가 가려지는데, $1/t$를 곱하면 두 경우의 손실이 같은 크기로 맞춰진다.
 
-MDLM, MD4, RADD는 이 꼴의 목적함수가 데이터의 평균 negative log-likelihood(NLL), 즉 $-\mathbb{E}_{x_0\sim p_{\mathrm{data}}}[\log p_\theta(x_0)]$의 상한임을 보였다.[^md4][^radd]
-여기서 $p_\theta$는 모델이 정의한 확률적 역전이를 따라 생성했을 때의 분포다.
-NLL이 작을수록 모델이 실제 데이터에 높은 확률을 주므로, 이 상한을 낮추는 학습은 근사적인 maximum likelihood 학습이 된다.
-일반식에서 가중치는 masking schedule에 따라 정해지고, mask 확률이 $t$와 같은 LLaDA의 선형 schedule에서 $1/t$가 된다.
-이미지 diffusion에서는 신경망이 $t$를 입력으로 받았다.
-같은 $x_t$라도 $t$에 따라 섞인 noise의 양이 달라서, $t$를 알아야 무엇을 예측할지가 정해지기 때문이다.
-Mask 손상에서는 사정이 다르다.
-보이는 token은 원래 token 그대로이고, 어느 자리가 가려졌는지는 $x_t$에 그대로 드러난다.
-각 자리를 가릴지는 그 자리의 token이 무엇인지와 무관하게 정해진다.
-그래서 가려진 자리에 원래 어떤 token이 있었을지는 보이는 token들만으로 정해지고, $t$를 더 알아도 달라지지 않는다.
-예를 들어 `나는 [MASK] 학교에 간다`의 빈 자리에 올 token의 분포는 이 입력이 $t=0.25$에서 만들어졌든 $t=0.9$에서 만들어졌든 같다.
-RADD는 mask된 위치에서 맞혀야 할 분포가 이처럼 시간과 무관한, 깨끗한 데이터의 조건부 분포임을 보였다.
-그래서 LLaDA는 모델에 $t$를 따로 입력하지 않는다.
+DDPM의 denoiser는 $t$를 입력으로 받지만 mask predictor는 받지 않는다.
+RADD가, 가려진 자리에서 맞혀야 할 분포는 가려지지 않은 token만으로 정해지고 $t$와 무관함을 보였기 때문이다.
 
-BERT도 가려진 자리의 원래 token을 맞히도록 학습한다.
-다만 원논문은 입력 위치의 15%만 예측 대상으로 골라 그중 일부를 실제 `[MASK]`로 바꿨다.[^bert]
-그래서 BERT는 대부분의 자리가 가려진 입력을 학습 중에 보지 않는다.
-LLaDA는 거의 다 보이는 문장부터 거의 다 가려진 문장까지 학습한다.
-그래서 생성할 때는 응답을 전부 가린 채 시작하고, 일부가 채워진 뒤에도 같은 예측기로 나머지 자리를 복원한다.
+BERT도 가려진 token을 맞히도록 학습하지만, 가리는 비율이 15%로 고정되어 있다.[^bert]
+LLaDA는 가리는 비율이 0과 1 사이에서 매번 바뀐다.
+LLaDA 원논문은 이 차이 때문에 LLaDA의 손실이 likelihood의 상한이 되고, LLaDA가 생성 모델이 된다고 설명한다.
 
-### 2-2. 신뢰도 기반 생성
+### 2-2. 생성
 
-Prompt는 조건으로 그대로 두고, 생성할 영역은 모두 mask로 채워 시작한다고 하자.
-모델은 한 번 호출될 때 mask된 여러 위치의 후보 token 분포를 한꺼번에 낸다.
-Sampler는 그 예측과 정해진 정책에 따라 일부 위치를 채우고, 남은 mask에 대해 다시 모델을 호출한다.
+생성은 prompt 뒤에 `[MASK]`를 응답 길이만큼 붙인 상태에서 시작한다.
+응답 길이와 sampling step 수는 미리 정한다.
+시간을 $t$에서 $s$로 줄이는 step 하나는 다음과 같다($0\le s<t\le1$).
 
-| 단계 | 생성 영역의 예시 |
-|---|---|
-| 시작 | `[MASK] [MASK] [MASK] [MASK]` |
-| 중간 | `나는 [MASK] 학교에 [MASK]` |
-| 종료 | `나는 오늘 학교에 간다` |
+1. Mask predictor가 `[MASK]`인 모든 자리의 token을 한꺼번에 예측한다.
+2. 예측한 token 가운데 $s/t$의 비율을 다시 `[MASK]`로 되돌린다.
 
-예를 들어 첫 호출에서 네 위치의 최고 확률 후보가 차례로 `나는` 0.90, `오늘` 0.55, `학교에` 0.80, `간다` 0.45라고 하자.
-Sampler가 최고 후보의 확률을 신뢰도로 삼아 한 번에 두 위치를 채운다고 하자.
-그러면 sampler는 신뢰도가 0.90과 0.80인 첫째와 셋째 위치를 채워 표의 중간 상태를 만든다.
-다음 호출에서 모델은 `나는 [MASK] 학교에 [MASK]`라는 바뀐 문맥을 보고 남은 위치의 후보를 다시 계산한다.
-그 결과가 `오늘` 0.85, `간다` 0.75라면 sampler는 두 위치를 채워 문장을 완성한다.
-이 숫자는 작동을 설명하기 위한 가상 값이다.
-이 예의 sampler는 먼저 채운 token을 그대로 유지한다.
-채우는 순서도 왼쪽부터가 아니라 신뢰도 순서다.
+2번을 remasking이라 한다.
+$t=1$에서 시작해 $s=0$인 마지막 step에서는 되돌리는 token이 없으므로 `[MASK]`가 남지 않는다.
 
-이 예처럼 두 자리를 채울 때, 꼭 신뢰도가 높은 두 곳부터 골라야 할까?
-선형 masking schedule의 역과정에서 위치를 고르는 확률은 모델의 신뢰도와 무관하다.
-생성 방향으로 시간 $t$에서 $r$로 이동한다고 하자($0\le r<t$).
-Forward 과정에서는 한 번 가린 위치가 계속 가려지므로, 더 이른 시간 $r$에 이미 가려진 위치는 모두 $t$에도 가려져 있다.
-한 위치가 두 시간 모두 가려질 확률은 $r$이고, $t$에 가려질 확률은 $t$다.
-따라서 현재 가려진 위치가 $r$에서도 mask로 남을 조건부 확률은 $r/t$이고, 열릴 확률은 $1-r/t$다.
+Forward 과정을 그대로 뒤집으면 되돌릴 자리는 무작위로 골라야 한다.
+LLaDA는 그 대신 예측 확률이 낮은 자리부터 되돌리고, 이를 low-confidence remasking이라 한다.
+응답이 네 token이고 step이 둘인 예는 다음과 같다.
 
-예를 들어 $t=1$에서 $r=0.5$로 이동하면 네 위치 각각이 열릴 확률은 절반이다.
-평균적으로 두 곳이 열리지만, 한 번의 표본에서는 열리는 개수와 위치가 달라질 수 있다.
-열리는 위치를 고른 뒤에는 모델의 예측 분포에서 그 자리에 놓을 token을 뽑는다.
-LLaDA의 low-confidence remasking은 이 무작위 위치 선택을 바꾼다.
-방금 예측한 후보 중 신뢰도가 높은 위치를 채우고 낮은 위치를 mask로 남긴다.
-저자들은 이 방법이 AR 모델에서 흔히 쓰는 annealed sampling처럼 생성 문장의 다양성을 줄여 정확도를 높인다는 가설을 제시했다.
-이렇게 정책을 바꾼 sampler의 분포는 앞의 NLL 상한이 다루는 분포와 다르다.
+| Step | 예측한 token과 확률 | Remasking 뒤의 응답 $(4)$ |
+|---|---|---|
+| 시작 | | `[MASK] [MASK] [MASK] [MASK]` |
+| $t=1\to0.5$ | `나는` 0.90, `오늘` 0.55, `학교에` 0.80, `간다` 0.45 | `나는 [MASK] 학교에 [MASK]` |
+| $t=0.5\to0$ | `오늘` 0.85, `간다` 0.75 | `나는 오늘 학교에 간다` |
 
-### 2-3. Instruction 학습과 응답 길이
+첫 step에서는 예측한 넷 가운데 확률이 낮은 `오늘`과 `간다`를 되돌린다.
+둘째 step에서 mask predictor는 채워진 `나는`과 `학교에`를 문맥으로 읽고 남은 두 자리를 다시 예측한다.
+표의 확률은 설명을 위해 만든 값이다.
 
-Instruction을 따르는 모델은 prompt를 조건으로 두고 응답만 생성해야 한다.
-LLaDA의 supervised fine-tuning(SFT)은 prompt를 그대로 보존하고 응답 부분의 token만 pre-training과 같은 방식으로 mask한다.
-Mini-batch 안에서 짧은 응답 뒤에는 EOS(end of sequence) token을 덧붙여 길이를 맞추고, 모델은 EOS도 일반 token처럼 예측하도록 학습한다.
+원논문의 실험에서 low-confidence remasking은 무작위 remasking보다 일관되게 좋았다.
+저자들은 이 방법이 AR 모델의 annealed sampling처럼 생성 문장의 다양성을 줄여 정확도를 높인다는 가설을 제시했다.
 
-LLaDA의 기본 diffusion sampler는 미리 지정한 응답 길이만큼 mask를 놓고 시작한다.
-생성이 끝나면 EOS 뒤의 token은 버린다.
-원논문의 주 평가는 Base 모델과 Instruct 모델 모두 이 방식으로, 응답 전체에서 신뢰도가 높은 위치부터 채웠다.
-이 설정에는 두 가지 문제가 있다.
-응답이 짧아도 sampler는 매 단계 정해 둔 길이 전체를 다시 처리한다.
-또 SFT 데이터에는 길이를 맞추려고 넣은 EOS가 많아서, Instruct 모델은 응답을 지나치게 일찍 끝내기 쉽다.
+### 2-3. 응답의 길이
 
-원논문은 sampling 전략을 비교하면서 응답을 32개 token짜리 block으로 나누는 방식도 평가했다.
-이 sampler는 왼쪽 block부터 처리하고, 현재 block 안에서는 신뢰도가 높은 위치를 먼저 채운다.
-Instruct 모델의 GSM8K 정확도는 응답 전체를 한 번에 채울 때 69.4, block으로 나눌 때 78.6이었고, 저자들은 EOS padding에 따른 조기 종료를 그 차이의 원인으로 들었다.
-Block 단위로 생성하는 sampler는 EOS가 나오면 종료할 수도 있다.
+Instruction을 따르게 하는 supervised fine-tuning(SFT)에서 LLaDA는 prompt를 그대로 두고 응답의 token만 가린다.
+Mini-batch 안에서 짧은 응답은 뒤에 EOS(end of sequence) token을 채워 길이를 맞추고, mask predictor는 EOS도 다른 token처럼 예측한다.
+생성할 때는 미리 정한 길이만큼 `[MASK]`를 놓고 시작하고, 끝난 뒤 EOS 뒤의 token을 버린다.
 
-### 2-4. 가변 길이 생성
+원논문은 이 방식의 문제를 하나 보고했다.
+SFT 데이터에 길이를 맞추려고 넣은 EOS가 많아서, low-confidence remasking을 쓰면 응답이 일찍 끝난다.
+응답을 32 token짜리 block으로 나눠 왼쪽 block부터 채우면 Instruct 모델의 GSM8K 정확도가 69.4에서 78.6으로 올랐다.
 
-Improved LLaDA(iLLaDA)는 짧은 block을 덧붙여 생성하고, SFT에서 문장의 끝을 학습하는 방식도 바꿨다.[^illada]
-각 instruction 예제를 prompt, 응답, EOS 하나의 순서로 잇고, 이렇게 이은 corpus에서 잘라 낸 학습 sequence 전체에 pre-training과 같은 masking을 적용한다.
-그래서 prompt와 응답, EOS가 모두 학습 중에 가려질 수 있다.
+Improved LLaDA(iLLaDA)는 SFT의 형식과 생성 방식을 함께 바꿨다.[^illada]
 
-생성할 때 iLLaDA는 prompt 뒤에 일정 크기의 mask block을 붙이고, 여러 denoising 단계에 걸쳐 신뢰도가 높은 예측을 채운다.
-Block의 복원이 끝났을 때 EOS나 다른 stop token이 있으면 iLLaDA는 생성을 멈춘다.
-없으면 새 mask block을 붙이고, 정해 둔 최대 생성 길이에 도달하면 멈춘다.
-Block 안의 token은 병렬로 예측할 수 있지만 block 사이와 denoising 단계는 순차적으로 진행된다.
+| | LLaDA | iLLaDA |
+|---|---|---|
+| 사전학습 데이터 | 2.3조 token | 12조 token |
+| SFT에서 가리는 범위 | 응답 | Prompt, 응답, EOS 모두 |
+| SFT의 EOS | 짧은 응답 뒤에 여러 개를 채움 | 예제마다 하나 |
+| 생성하는 길이 | 미리 정한 길이 | `[MASK]` block을 붙여 가다 EOS에서 멈춤 |
 
-<Callout type="example">
-Prompt가 `오늘 날씨는`이고 block 길이가 4라고 하자.
-첫 입력은 prompt 뒤에 `[MASK] [MASK] [MASK] [MASK]`를 붙인 것이다.
-모델이 네 위치의 후보를 한 번에 예측한 뒤, sampler가 자신 있는 위치부터 채우고 나머지를 다시 예측한다.
-첫 block이 `맑고 바람이 약합니다 .`처럼 채워졌는데 EOS가 없다고 하자.
-그러면 sampler는 이 block을 문맥으로 남기고 뒤에 새 mask block을 붙인다.
-다음 block의 복원이 끝났을 때 EOS가 있으면, sampler는 생성을 멈춘다.
-응답이 짧으면 block 몇 개로 끝나므로, 긴 고정 길이를 매 단계 처리할 필요가 없다.
-</Callout>
+iLLaDA는 prompt 뒤에 `[MASK]` block 하나를 붙이고, 그 block 안에서 low-confidence remasking으로 token을 채운다.
+Block을 다 채웠을 때 EOS 같은 stop token이 있으면 멈추고, 없으면 새 block을 붙인다.
+최대 생성 길이에 닿으면 멈춘다.
 
 ## 3. AR 모델과의 비교
 
-| 관점 | Autoregressive 모델 | Masked diffusion 언어 모델의 대표적 방식 |
+| | Autoregressive 모델 | Masked diffusion 언어 모델 |
 |---|---|---|
-| 학습 | 앞 문맥에서 다음 token 예측 | 다양한 손상 수준에서 가려진 token 예측 |
-| 생성 | 앞에서 뒤로 token을 차례로 선택 | mask된 여러 위치를 반복적으로 예측하고 채움 |
-| 문맥 | 생성 시 이미 나온 앞쪽 문맥 | 현재 남아 있거나 복원된 양쪽 문맥 |
-| 계산 | token 생성마다 모델 호출 | 여러 token을 병렬 예측하되 여러 denoising 단계 필요 |
-| 활용 | 자연스러운 왼쪽에서 오른쪽 이어 쓰기 | infilling과 유연한 위치 선택 가능 |
+| 학습 | 앞의 token으로 다음 token을 예측 | 가려진 token을 예측, 가리는 비율은 0과 1 사이 |
+| Attention | Causal mask | Mask 없음 |
+| 생성 순서 | 왼쪽에서 오른쪽 | 정해진 순서 없음 |
+| 모델을 실행하는 횟수 | 생성하는 token 수 | Sampling step 수 |
+| KV cache | 씀 | 그대로는 쓸 수 없음 |
 
-병렬로 여러 위치를 예측할 수 있다는 점은 잠재적 이점이다.
-하지만 모델은 denoising 단계마다 전체 sequence를 다시 처리한다.
-AR 모델은 앞 token의 key와 value를 KV cache(key-value cache)에 저장해 두고 다음 token을 만들 때 재사용한다.
-LLaDA 원논문은 LLaDA가 KV cache와 호환되지 않는다고 밝힌다.
-양방향 attention에서는 새 token이 채워질 때마다 이미 계산한 다른 위치의 key와 value도 바뀔 수 있기 때문이다.
-이후 KV cache와 비슷한 재사용 방식을 diffusion 언어 모델에 맞게 고친 방법들이 제안되었다.[^dkv]
-그래서 실제 속도는 denoising 단계 수, batch 크기, cache 활용, hardware 구현에 따라 AR 모델보다 빠를 수도 느릴 수도 있다.
-LLaDA 원논문의 측정에서 추론 최적화를 쓰지 않은 LLaDA 8B Base는 GSM8K와 Math에서 KV cache를 쓴 LLaMA3 8B Base와 비슷한 성능을 내면서 처리량이 각각 1.5배와 1.8배였다.
-MBPP에서는 LLaMA3 쪽이 앞섰다.
+Masked diffusion 언어 모델은 한 step에 여러 token을 채우므로, step 수를 token 수보다 적게 잡으면 모델을 실행하는 횟수가 줄어든다.
+대신 step마다 sequence 전체를 다시 계산한다.
+AR 모델은 앞 token의 key와 value를 KV cache에 저장해 두고 다시 쓰는데, LLaDA 원논문은 LLaDA가 KV cache와 호환되지 않는다고 밝혔다.
+이후 diffusion 언어 모델에 맞춘 cache 방법이 제안되었다.[^dkv]
 
-두 방식을 잇는 길도 있다.
+LLaDA 원논문은 생성 속도를 초당 생성 token 수로 쟀다.
+추론 최적화를 쓰지 않은 LLaDA 8B Base는 GSM8K와 Math에서 KV cache를 쓴 LLaMA3 8B Base와 비슷한 성능을 내면서 초당 생성 token 수가 각각 1.5배와 1.8배였다.
+MBPP에서는 LLaMA3 8B Base가 앞섰다.
+
+두 방식을 섞는 연구도 있다.
 Block diffusion은 sequence를 block으로 나누어, block 사이는 autoregressive로 block 안은 diffusion으로 생성한다.[^bd3]
-가중치를 물려받는 방법도 있다.
-처음부터 diffusion 모델을 학습하는 LLaDA와 달리, Dream은 사전학습한 AR 모델의 가중치에서 출발해 diffusion 언어 모델로 바꾼다.[^dream]
-어떤 방식이 나은지는 품질뿐 아니라 학습 비용, 생성 길이, 지연 시간, 처리량, infilling 같은 task를 함께 놓고 비교해야 한다.
+Dream은 처음부터 학습하는 LLaDA와 달리, 사전학습한 AR 모델의 가중치에서 출발해 diffusion 언어 모델로 바꾼다.[^dream]
 
 [^survey]: Yu, R., Li, Q., & Wang, X. (2026). Discrete Diffusion in Large Language and Multimodal Models: A Survey. *Transactions on Machine Learning Research*. [논문](https://arxiv.org/abs/2506.13759).
 [^diffusion-lm]: Li, X. L., Thickstun, J., Gulrajani, I., Liang, P., & Hashimoto, T. B. (2022). Diffusion-LM Improves Controllable Text Generation. *NeurIPS*. [논문](https://arxiv.org/abs/2205.14217).
