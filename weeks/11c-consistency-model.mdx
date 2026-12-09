@@ -51,11 +51,11 @@ Student가 teacher의 구조와 가중치를 그대로 물려받더라도, 표�
 Progressive distillation에서는 teacher가 두 step에 걸쳐 도달하는 점을 student가 한 step에 예측한다.[^pd]
 Student를 teacher의 복사본으로 초기화한다.
 Student가 생성할 때 방문할 시간 격자에서 $t$를 고르고, 학습 데이터에 그 시점의 noise를 섞어 $x_t$를 만든다.
-Teacher는 결정론적 DDIM으로 $x_t$에서 시간 간격 $\Delta$로 두 번 이동해 $x_{t+2\Delta}$에 도착한다.
+Teacher는 결정론적 sampler(원논문은 DDIM)로 $x_t$에서 시간 간격 $\Delta$로 두 번 이동해 $x_{t+2\Delta}$에 도착한다.
 Student는 간격 $2\Delta$의 한 step으로 같은 $x_{t+2\Delta}$에 도착하도록 학습한다.
 실제 손실은 student의 한 step이 그 점에 도착하려면 내야 할 예측값을 목표로 쓴다.<Sidenote>순수한 noise에서 출발하는 시점에는 신호 계수가 0이어서 noise 예측으로 원본을 추정할 수 없다. 그래서 저자들은 원본을 직접 출력하거나 v-prediction을 썼다.</Sidenote>
 
-보통의 diffusion 학습에서는 같은 $x_t$를 만들 수 있는 원본이 여럿이라, 모델의 예측은 그 평균이 되어 흐릿하다.
+보통의 학습에서는 같은 $x_t$를 만들 수 있는 원본이 여럿이라, 모델의 예측은 그 평균이 되어 흐릿하다.
 Progressive distillation에서는 $x_t$가 정해지면 teacher가 두 번 갱신한 결과가 하나로 정해진다.
 표적이 하나이므로 student는 큰 step에서도 평균이 아닌 그 값을 맞히도록 학습할 수 있다.
 
@@ -74,7 +74,7 @@ Consistency model은 이런 라운드 없이, 궤적 위의 어느 점에서든 
 
 ### 3-1. Self-consistency와 경계 조건
 
-Teacher가 정하는 결정론적 생성 ODE, 곧 diffusion의 probability flow ODE(PF-ODE)나 flow matching의 ODE에서 궤적 하나를 고르자.
+Teacher가 정하는 결정론적 생성 ODE에서 궤적 하나를 고르자.<Sidenote>Flow matching 모델이면 학습한 velocity의 ODE이고, 원논문처럼 diffusion model이면 probability flow ODE다.</Sidenote>
 궤적 위의 점 $x_t$를 받아 그 궤적의 데이터 끝점 $x_1$을 내는 함수를 consistency function이라 한다.
 
 $$
@@ -88,8 +88,8 @@ $$
 
 <Figure
   src={consistencyTrajectories.src}
-  alt="초록색 PF-ODE 곡선들이 왼쪽 데이터에서 오른쪽 noise로 이어진다. 한 곡선 위의 세 점에서 나온 붉은 화살표가 모두 그 곡선의 왼쪽 끝점으로 향한다."
-  caption="초록 곡선은 PF-ODE의 궤적이고, 붉은 화살표는 세 입력 각각에서 consistency function을 한 번 적용한 결과다. 원논문의 초록 화살표는 오른쪽(noise)으로 향한다. 이 노트에서는 오른쪽 noise에서 왼쪽 데이터로 갈 때 시간이 0에서 1로 증가하므로, 그림 왼쪽의 x₀가 본문의 x₁이다."
+  alt="초록색 궤적 곡선들이 왼쪽 데이터에서 오른쪽 noise로 이어진다. 한 곡선 위의 세 점에서 나온 붉은 화살표가 모두 그 곡선의 왼쪽 끝점으로 향한다."
+  caption="초록 곡선은 생성 ODE의 궤적이고, 붉은 화살표는 세 입력 각각에서 consistency function을 한 번 적용한 결과다. 원논문의 초록 화살표는 오른쪽(noise)으로 향한다. 이 노트에서는 오른쪽 noise에서 왼쪽 데이터로 갈 때 시간이 0에서 1로 증가하므로, 그림 왼쪽의 x₀가 본문의 x₁이다."
   source="Song et al. (2023), Figure 2 · CC BY 4.0"
 />
 
@@ -149,7 +149,7 @@ $f_\theta(x_t,t)=x_t+(1-t)F_\theta(x_t,t)$의 $F_\theta$에 flow matching의 vel
 **Consistency distillation**(CD)은 그 대신 사전학습한 teacher의 ODE를 solver 한 step만 풀어 같은 궤적 위의 이웃점을 근사하고, 이웃한 두 점의 출력이 같아지게 한다.
 여기서는 teacher를 velocity 모델 $v_\psi$로 쓰고, 그 가중치 $\psi$는 학습 내내 고정한다.
 데이터 $y$와 noise $z$로 $x_t=(1-t)z+ty$를 만들고, teacher의 ODE를 solver 한 step으로 풀어 조금 더 데이터 쪽의 점 $\hat x_{t'}$($t'=t+\Delta$)을 얻는다.
-Solver가 Euler라면 $\hat x_{t'}=x_t+\Delta\,v_\psi(x_t,t)$다.<Sidenote>원논문에서는 사전학습한 diffusion model의 score로 PF-ODE를 한 step 푼다.</Sidenote>
+Solver가 Euler라면 $\hat x_{t'}=x_t+\Delta\,v_\psi(x_t,t)$다.<Sidenote>원논문에서는 사전학습한 diffusion model의 score로 probability flow ODE를 한 step 푼다.</Sidenote>
 Student $f_\theta$는 원래 점 $x_t$에서 낸 끝점 예측이 이웃점 $\hat x_{t'}$에서 낸 끝점 예측과 같아지도록 학습한다.
 
 이웃점끼리만 맞춰도 끝점이 맞는 이유는 경계 조건에 있다.
@@ -239,7 +239,7 @@ Consistency model은 한 step으로 생성하지만, 계산을 더 써서 품질
 ### 3-5. Latent consistency model
 
 Latent consistency model(LCM)은 CD를 Stable Diffusion의 latent 공간에 적용했다.
-LCM은 classifier-free guidance(CFG)로 조건부와 무조건부 예측을 결합한 PF-ODE를 teacher의 궤적으로 삼는다.
+LCM은 classifier-free guidance(CFG)로 조건부와 무조건부 예측을 결합해 얻는 ODE의 궤적을 teacher의 궤적으로 삼는다.
 Student는 guidance scale $\omega$를 입력으로 받아 그 궤적의 끝점을 바로 낸다.<Sidenote>LCM은 guidance를 적용한 예측을 $(1+\omega)\epsilon_c-\omega\epsilon_u$로 적는다. $\epsilon_u+s(\epsilon_c-\epsilon_u)$ 표기로는 $s=1+\omega$여서, $\omega=8$은 $s=9$다.</Sidenote>
 그래서 생성할 때 조건부 예측과 무조건부 예측을 따로 구하지 않는다.
 
