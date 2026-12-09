@@ -16,7 +16,7 @@ import taxonomy from "./assets/week12-3d-taxonomy.png";
 ## 1. 3D 표현의 선택
 
 일반적인 컬러 이미지는 픽셀 격자에서 출발한다.
-$512\times512$ RGB 이미지는 $512\times512\times3$ 배열이고, CNN도 ViT도 이 배열에서 출발한다.
+$512\times512$ RGB 이미지는 $512\times512\times3$ 배열이고, CNN(convolutional neural network)도 ViT(vision transformer)도 이 배열에서 출발한다.
 3D에는 이런 기본 형식이 없다.
 Occupancy Networks 논문의 표현을 빌리면, 3D에는 계산과 메모리가 효율적이면서 임의의 topology를 가진 고해상도 형상까지 담는 정해진 표현이 없다.[^occnet]
 여기서 topology는 구멍의 수처럼 형상을 늘이거나 구부려도 바뀌지 않는 성질이다.
@@ -93,7 +93,7 @@ $512^3$ 격자의 칸마다 1 bit만 저장해도 $512^3=134{,}217{,}728$ bit, �
 물체의 표면만 필요할 때는 모든 칸을 같은 해상도로 저장할 이유가 없다.
 형상을 결정하는 것은 표면이고, 표면은 2차원이라 표면에 걸친 칸 수는 대략 $N^2$에 비례해 는다.
 전체 칸 수는 $N^3$에 비례하므로, 표면을 나타내려는 경우 해상도를 올릴수록 표면에서 멀리 떨어진 칸에 메모리를 더 많이 쓴다.
-Instant-NGP 논문의 한 예에서는 $128^3$ 격자의 칸 가운데 보이는 표면에 닿는 칸이 53,807개, 전체의 2.57%뿐이었다.[^instant-ngp]
+Hash grid를 제안한 Instant-NGP 논문의 한 예에서는 $128^3$ 격자의 칸 가운데 보이는 표면에 닿는 칸이 53,807개, 전체의 2.57%뿐이었다.[^instant-ngp]
 
 Sparse voxel은 필요한 칸만 저장한다.
 표면을 표현하는 경우에는 주로 표면 근처의 칸을 남긴다.
@@ -135,7 +135,7 @@ PointNet의 분류 모델은 모든 점에 같은 다층 퍼셉트론(multi-laye
 ## 3. Neural field
 
 Neural implicit 표현은 형상을 값의 목록 대신 함수로 나타낸다.
-좌표 $\mathbf x\in\mathbb R^3$를 넣으면 그 점의 값을 내는 신경망 $f_\theta(\mathbf x)$를 학습하고, 가중치 $\theta$만 저장한다.
+좌표 $\mathbf x\in\mathbb R^3$를 넣으면 그 점의 값을 내는 신경망 $f_\theta(\mathbf x)$, 보통은 MLP(multi-layer perceptron)를 학습하고, 가중치 $\theta$만 저장한다.
 격자점 사이의 좌표를 넣어도 함수 값을 얻는다.
 실제로 복원할 수 있는 세부는 모델의 용량과 학습 데이터에 달려 있다.
 이렇게 좌표를 입력으로 받아 공간에 분포한 값을 예측하는 함수를 neural field라 한다.
@@ -183,6 +183,7 @@ Latent code는 신경망 가중치와 함께 학습한다.
 Marching cubes는 격자의 꼭짓점마다 함수 값을 계산하고, 부호가 바뀌는 변 위에 꼭짓점을 놓아 칸마다 삼각형 몇 개를 만든 뒤, 이를 모두 모아 mesh를 얻는다.
 
 <Figure src={cubeCases.src} alt="정육면체 세 개. 왼쪽은 표시한 꼭짓점과 면이 없고, 가운데는 주황색 꼭짓점 하나 주변의 세 변을 가로지르는 삼각형이 있다. 오른쪽은 이웃한 두 꼭짓점 주변의 네 교차점을 삼각형 두 개로 연결한다." caption="주황 점을 물체 안쪽 꼭짓점으로 읽으면, 왼쪽부터 안쪽 꼭짓점이 0개, 1개, 이웃한 2개다. 그에 따라 한 칸에서 추출하는 삼각형이 0개, 1개, 2개로 바뀐다." source="Ryoshoru (2023), MarchingCubesEdit · CC BY-SA 4.0 · 첫 행의 세 경우만 발췌, 같은 라이선스 적용" />
+[원본](https://commons.wikimedia.org/wiki/File:MarchingCubesEdit.svg) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
 
 <Details summary="Marching cubes의 절차">
 
@@ -194,7 +195,7 @@ Marching cubes는 격자의 꼭짓점마다 함수 값을 계산하고, 부호�
 4. 모든 cube를 차례로 처리해 삼각형을 모으면 mesh가 된다.
 
 한 칸의 꼭짓점 중 안쪽인 점이 하나뿐이면, 그 점이 바깥 꼭짓점과 만나는 세 변에서 표면이 교차한다.
-세 교차점을 이으면 삼각형 하나가 생긴다.[^cube-figure]
+세 교차점을 이으면 삼각형 하나가 생긴다.
 
 <Callout type="example">
 한 변의 양 끝에서 SDF가 $-0.2$와 $0.6$이라면, 부호가 바뀌므로 표면이 이 변을 지난다.
@@ -214,7 +215,7 @@ Marching cubes로 얻는 표면은 선택한 등위값과 격자 간격에 따�
 ### 3-3. 격자와 신경망을 결합한 표현
 
 좌표마다 깊은 MLP를 호출하는 표현에서는 표면을 추출할 때도 계산 비용이 커진다.
-이 함수로 $256^3$ 격자의 값을 모두 얻으려면 깊은 MLP를 16,777,216개 위치에서 평가해야 한다(계산값).
+이런 MLP로 $256^3$ 격자의 값을 모두 얻으려면 깊은 MLP를 16,777,216개 위치에서 평가해야 한다(계산값).
 렌더링처럼 픽셀마다 여러 점을 물어야 하는 작업에서는 이 비용이 그대로 속도 문제가 된다.
 
 Hybrid 표현은 explicit 격자와 작은 신경망을 함께 쓴다.
@@ -230,6 +231,7 @@ Instant-NGP 논문의 예에서는 $128^3$ 격자에 16차원 feature를 둔 것
 각 평면에서는 투영 위치를 둘러싼 네 격자점의 feature를 가로·세로 거리에 따라 섞는다(bilinear 보간).
 예를 들어 격자 칸의 정중앙이면 네 벡터에 각각 1/4의 가중치를 준다.
 세 평면에서 이렇게 얻은 벡터를 더해 작은 MLP에 넣는다.
+평면 하나만 보면 그 평면에 수직인 직선 위의 점들이 같은 feature를 읽지만, 나머지 두 평면에서 읽는 값이 달라 세 벡터의 합은 점마다 달라진다.
 해상도 $N$을 올릴 때 저장량은 dense 격자처럼 $O(N^3)$가 아니라 $O(N^2)$로 는다.
 같은 메모리로 더 높은 해상도의 feature를 쓸 수 있다는 뜻이다.
 또 평면이 2D 이미지와 같은 모양이므로, 이미지용 2D CNN 생성기로 triplane을 만들 수 있다.
@@ -334,13 +336,15 @@ NeRF는 장면을 MLP의 가중치에 저장하고, Instant-NGP는 hash grid와 
 </figure>
 
 그림은 카메라를 옆에서 본 단면이어서, 그림의 $f$는 아래 식의 $f_y$에 해당한다.
-닮은 삼각형에서 점이 찍히는 픽셀은 다음과 같다.
+그림의 두 닮은 삼각형에서 $(v-c_y)/f_y=Y_c/Z_c$이고, 가로 방향도 같다.
+정리하면 점이 찍히는 픽셀은 다음과 같다.
 
 $$
 u=f_x\frac{X_c}{Z_c}+c_x,\qquad v=f_y\frac{Y_c}{Z_c}+c_y.
 $$
 
 $f_x,f_y$는 픽셀 단위로 잰 초점거리(focal length)이고, $(c_x,c_y)$는 광축이 이미지와 만나는 주점(principal point)으로 보통 이미지 중앙 근처에 있다.
+픽셀의 가로·세로 간격이 다를 수 있어 초점거리를 방향마다 따로 두지만, 보통 두 값은 거의 같다.
 이 네 값이 내부 파라미터(intrinsic parameter)이고, 행렬 하나로 묶어 쓴다.
 
 $$
@@ -384,9 +388,8 @@ $$
 Z_c\begin{pmatrix}u\\ v\\ 1\end{pmatrix}=K\,[R\mid\mathbf t]\begin{pmatrix}\mathbf X_w\\ 1\end{pmatrix}.
 $$
 
-$3\times4$ 행렬 $P=K[R\mid\mathbf t]$를 카메라 행렬이라 한다.
-회전과 이동은 각각 자유도가 3이므로 외부 파라미터의 자유도는 6이다.
-카메라 중심은 카메라 좌표의 원점 $\mathbf X_c=\mathbf 0$이므로, 세계 좌표로는 $\mathbf o=-R^\top\mathbf t$다.
+카메라 중심은 카메라 좌표의 원점이므로 $\mathbf 0=R\mathbf o+\mathbf t$를 풀면 세계 좌표로 $\mathbf o=-R^{-1}\mathbf t=-R^\top\mathbf t$다.
+$\mathbf t$는 카메라의 위치가 아니라 세계 원점을 카메라 좌표로 본 값이고, 카메라의 위치는 $\mathbf o$다.
 카메라가 세계 좌표계에서 어디에 있고 어느 쪽을 보는지를 카메라 pose라고 하며, $R$과 $\mathbf t$가 이를 정한다.
 
 <Callout type="example">
@@ -394,13 +397,16 @@ $R=I$, $\mathbf t=(0,0,4.8)$이면 카메라 중심은 $\mathbf o=(0,0,-4.8)$이
 카메라는 원점에서 $z$축 음의 방향으로 4.8만큼 물러나 원점을 바라본다.
 원점에 놓인 단위 구의 표면 점 $\mathbf X_w=(0.48,0.36,-0.8)$을 보자($0.48^2+0.36^2+0.8^2=1$).
 카메라 좌표는 $\mathbf X_c=(0.48,0.36,4.0)$이므로, 앞의 예처럼 픽셀 $(380,285)$에 찍힌다.
+</Callout>
+
+<Details summary="t가 같아도 위치가 다른 카메라의 예">
 
 이번에는 카메라를 $\mathbf o=(-4.8,0,0)$에 두고 원점, 곧 세계 $+x$ 방향을 바라보게 하자.
 카메라의 오른쪽·아래·앞 축을 세계 좌표로 쓰면 $(0,0,-1)$, $(0,1,0)$, $(1,0,0)$이고, 이 셋이 $R$의 행이다.
-이때 $\mathbf t=-R\mathbf o=(0,0,4.8)$로 첫 카메라와 같지만, 카메라의 위치는 다르다.
+이때 $\mathbf t=-R\mathbf o=(0,0,4.8)$로 앞 예의 카메라와 같지만, 카메라의 위치는 다르다.
 $\mathbf t$는 카메라의 위치가 아니라 세계 원점을 카메라 좌표로 본 값이기 때문이다.
 구의 표면 점 $(-0.8,0.36,-0.48)$은 카메라 좌표 $(0.48,0.36,4.0)$이 되어, 역시 픽셀 $(380,285)$에 찍힌다.
-</Callout>
+</Details>
 
 물체 하나를 여러 방향에서 찍는 데이터에서는 흔히 카메라를 물체 중심을 바라보는 구면 위에 둔다.
 카메라의 위쪽 방향까지 정해 두면 pose는 고도(elevation), 방위각(azimuth), 구의 반지름 세 값으로 정해지고, 이 값에서 $R$과 $\mathbf t$를 계산한다.
@@ -410,7 +416,7 @@ $\mathbf t$는 카메라의 위치가 아니라 세계 원점을 카메라 좌�
 투영은 3D 점에서 픽셀로 가는 계산이다.
 반대로 픽셀에서 출발하면 점 하나가 정해지지 않는다.
 투영에서 $Z_c$로 나누면서 깊이 정보가 사라지기 때문이다.
-그림처럼 카메라 중심에서 픽셀을 지나는 직선 위의 점은 모두 같은 픽셀에 찍힌다.
+Pinhole 카메라 그림에서 보았듯 카메라 중심에서 픽셀을 지나는 직선 위의 점은 모두 같은 픽셀에 찍힌다.
 이 직선이 픽셀의 광선(ray)이다.
 
 광선의 방향은 투영 식을 거꾸로 풀어 얻는다.
@@ -440,7 +446,7 @@ $\mathbf d_c$의 셋째 성분을 1로 두었으므로 $t$는 그 점의 깊이 
 이때 $t$는 광축을 따른 깊이가 아니라 카메라 중심에서 점까지 광선을 따라 잰 거리다.
 
 <Callout type="example">
-앞의 카메라에서 픽셀 $(380,285)$의 방향은 $\mathbf d_c=((380-320)/500,(285-240)/500,1)=(0.12,0.09,1)$이다.
+앞 예의 카메라($R=I$, $\mathbf t=(0,0,4.8)$)에서 픽셀 $(380,285)$의 방향은 $\mathbf d_c=((380-320)/500,(285-240)/500,1)=(0.12,0.09,1)$이다.
 $R=I$이므로 $\mathbf d$도 같고, 광선은 $\mathbf r(t)=(0,0,-4.8)+t(0.12,0.09,1)$이다.
 $t=4.0$이면 $\mathbf r(4.0)=(0.48,0.36,-0.8)$로 앞에서 투영한 구의 표면 점이 나온다.
 방향을 길이 1로 정규화하면 $\lVert\mathbf d\rVert=\sqrt{0.12^2+0.09^2+1}\approx1.011$이므로, 같은 점은 광선을 따라 잰 거리 $t\approx4.04$에서 나온다.
@@ -450,6 +456,7 @@ $t=8.0$인 점 $(0.96,0.72,3.2)$도 카메라 좌표가 $(0.96,0.72,8.0)$이라 
 이 픽셀에 보이는 것은 광선이 처음 만나는 표면, 즉 $t=4.0$의 점이다.
 
 카메라를 하나 더 두어 $R=I$, $\mathbf t=(-1,0,4.8)$이라 하자.
+카메라 중심은 $\mathbf o=-\mathbf t=(1,0,-4.8)$로, 첫 카메라를 $x$ 방향으로 1만큼 옮긴 것이다.
 이 카메라에서는 $t=4.0$의 점이 $(255,285)$에, $t=8.0$의 점이 $(317.5,285)$에 찍힌다.
 첫 카메라에서 겹쳤던 두 점이 둘째 카메라에서는 다른 픽셀로 갈라진다.
 </Callout>
@@ -463,7 +470,7 @@ $t=8.0$인 점 $(0.96,0.72,3.2)$도 카메라 좌표가 $(0.96,0.72,8.0)$이라 
 ### 4-4. 미분 가능한 렌더링
 
 렌더링은 3D 표현과 카메라 파라미터를 받아 이미지를 만드는 함수다.
-3D 표현의 파라미터를 $\theta$라 하면 카메라 $k$에서 본 이미지는 $\hat I_k=\mathcal R(\theta;K_k,R_k,\mathbf t_k)$로 쓸 수 있다.
+3D 표현의 파라미터를 $\theta$라 하면 카메라 $k$에서 본 이미지는 $\hat I_k=g(\theta;K_k,R_k,\mathbf t_k)$로 쓸 수 있다.
 렌더링 방식은 크게 둘이다.
 
 - **Rasterization**은 장면에서 화면으로 간다.
@@ -477,10 +484,10 @@ $t=8.0$인 점 $(0.96,0.72,3.2)$도 카메라 좌표가 $(0.96,0.72,8.0)$이라 
 렌더링 결과가 사진과 같아지도록 다음 손실을 gradient descent로 줄이면 3D 표현을 학습할 수 있다.
 
 $$
-\min_\theta\ \sum_{k=1}^{M}\big\lVert\mathcal R(\theta;K_k,R_k,\mathbf t_k)-I_k\big\rVert^2.
+\min_\theta\ \sum_{k=1}^{M}\big\lVert g(\theta;K_k,R_k,\mathbf t_k)-I_k\big\rVert^2.
 $$
 
-그러려면 $\mathcal R$을 $\theta$로 미분할 수 있어야 한다.
+그러려면 렌더링 함수 $g$를 $\theta$로 미분할 수 있어야 한다.
 NeRF는 radiance field의 렌더링이 자연스럽게 미분 가능하므로, 카메라를 아는 사진 묶음만으로 표현을 최적화할 수 있다고 밝혔다.
 이 학습에는 3D 정답이 필요 없고, 카메라를 아는 사진만 있으면 된다.
 
@@ -522,7 +529,7 @@ Gradient descent는 $\alpha$를 키우는 방향으로 움직여 픽셀을 사�
 | Voxel | 격자 칸의 값(occupancy, 색, feature) | Dense는 $N^3$, sparse는 표면 근처 칸 수 | 칸 크기에 묶인 계단 모양 표면 | Ray casting 또는 mesh로 변환 | 3D convolution으로 다루는 격자 입출력(sparse voxel 포함) |
 | SDF·occupancy | MLP 가중치, 또는 feature 격자와 작은 MLP | MLP는 격자와 무관, hybrid는 격자 메모리 추가 | 등위면, topology가 자유롭다 | Ray casting 또는 marching cubes 후 rasterization | 형상 복원, mesh를 만드는 중간 표현 |
 | Radiance field | 점마다 density와 방향별 색을 내는 MLP, feature 격자(triplane, hash grid) | MLP는 작고 느림, feature 격자는 크고 빠름 | 뚜렷한 표면 없이 density로 퍼짐 | 광선 위의 density와 색 합성 | 사진에서 장면 복원과 새 시점 렌더링 |
-| 3D Gaussian | Gaussian마다 위치, 공분산, 불투명도, 방향별 색 | Gaussian 수에 비례(장면당 수백만 개) | 뚜렷한 표면 없이 반투명 도형이 겹침 | Rasterization(투영과 깊이 정렬) | 사진에서 장면 복원과 실시간 렌더링 |
+| 3D Gaussian | Gaussian마다 위치, 모양(공분산), 불투명도, 방향별 색 | Gaussian 수에 비례(장면당 수백만 개) | 뚜렷한 표면 없이 반투명 도형이 겹침 | Rasterization(투영과 깊이 정렬) | 사진에서 장면 복원과 실시간 렌더링 |
 
 한 표현이 모든 칸에서 앞서지는 않는다.
 사진에서 배우려면 픽셀 색이 파라미터에 연속적으로 반응하는 표현이 유리하다.
@@ -545,4 +552,3 @@ Gradient descent는 $\alpha$를 키우는 방향으로 움직여 픽셀을 사�
 [^flexicubes]: Shen, T., Munkberg, J., Hasselgren, J., et al. (2023). Flexible Isosurface Extraction for Gradient-Based Mesh Optimization. *ACM Transactions on Graphics*, 42(4). [논문](https://arxiv.org/abs/2308.05371).
 [^kato]: Kato, H., Ushiku, Y., & Harada, T. (2018). Neural 3D Mesh Renderer. *CVPR*. [논문](https://arxiv.org/abs/1711.07566).
 
-[^cube-figure]: Ryoshoru. (2023). MarchingCubesEdit. *Wikimedia Commons*. [원본](https://commons.wikimedia.org/wiki/File:MarchingCubesEdit.svg) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
