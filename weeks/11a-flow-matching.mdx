@@ -355,6 +355,14 @@ $t=0$에서 출발하면 noise는 모든 데이터와 같은 비율로 짝지어
 
 ## 3. Diffusion의 ODE 표현과 sampling
 
+<Callout type="note">
+이 절은 심화 내용이다.
+뒤 내용에 필요한 결론은 세 가지다.
+Diffusion도 무작위 noise를 더하지 않고 같은 분포를 만드는 ODE로 바꿔 쓸 수 있다.
+DDIM은 그 ODE를 Euler 방법으로 푸는 한 가지 방식이다.
+DPM-Solver 같은 solver는 같은 품질을 더 적은 신경망 호출로 얻는다.
+</Callout>
+
 ### 3-1. 같은 주변 분포를 만드는 PF-ODE
 
 Flow matching의 ODE는 각 위치와 시간에 velocity를 하나만 준다.
@@ -552,6 +560,13 @@ DPM-Solver는 구간 중간에서도 신경망을 호출해 예측이 바뀌는 
 한 step 안에서 신경망을 여러 번 호출할 수 있으므로, 속도를 비교할 때는 step 수가 아니라 NFE를 기준으로 삼는다.
 
 ## 4. Flow matching과 diffusion의 대응
+
+<Callout type="note">
+이 절도 심화 내용이다.
+결론은 두 가지다.
+Diffusion과 flow matching은 noise와 데이터를 섞는 계수만 다른 같은 틀이고, 직선 경로는 그 가운데 가장 단순한 선택이다.
+모델이 noise, 데이터, velocity 가운데 무엇을 예측하든 서로 바꿔 쓸 수 있다.
+</Callout>
 
 ### 4-1. Gaussian 경로와 PF-ODE
 
