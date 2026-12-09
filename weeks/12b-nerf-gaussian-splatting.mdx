@@ -63,6 +63,9 @@ Density는 위치만으로, 색은 위치와 방향으로 정한다는 radiance 
 
 픽셀 하나의 색은 그 픽셀의 광선을 따라 density와 색을 쌓아서 정한다.
 여기서는 $\mathbf d$를 단위벡터로 두어 $t$가 광선을 따라 잰 거리가 되게 한다.
+광선 위의 각 점은 반투명한 얇은 층처럼 빛을 일부 가리고 자기 색을 보탠다.
+앞의 점이 빛을 많이 가릴수록 뒤의 점의 색은 덜 보인다.
+아래 적분은 이 층을 한없이 얇게 쪼갠 극한이고, 실제 계산은 표본점 몇 개의 합으로 한다.
 광선이 장면을 지나는 구간을 $[t_n,t_f]$라 하면, NeRF가 쓰는 픽셀 색은 다음 적분이다.
 
 $$
@@ -72,7 +75,7 @@ T(t)=\exp\Big(-\int_{t_n}^{t}\sigma(\mathbf r(s))\,ds\Big)
 $$
 
 $T(t)$는 투과율(transmittance)로, 광선이 $t_n$에서 $t$까지 아무것에도 막히지 않고 도달할 확률이다.
-$\sigma(\mathbf r(t))\,dt$는 $t$까지 도달한 광선이 바로 다음 짧은 구간에서 막힐 조건부 확률의 1차 근사다.
+Density $\sigma$는 단위 길이당 빛이 막히는 정도이므로, $t$까지 도달한 광선이 바로 다음 짧은 길이 $dt$에서 막힐 확률은 대략 $\sigma(\mathbf r(t))\,dt$다.
 따라서 $T(t)\,\sigma\,dt$는 광선이 $t$ 근처에서 처음 막힐 확률이고, 픽셀 색은 각 위치의 색을 이 확률로 가중한 합이다.
 끝까지 광선이 막히지 않을 수 있으므로 배경색이 있다면 $T(t_f)$에 그 색을 곱해 더한다.
 앞에 density가 큰 물체가 있으면 $T$가 빠르게 0으로 떨어져 뒤쪽 점은 거의 기여하지 못한다.
@@ -80,7 +83,11 @@ $\sigma(\mathbf r(t))\,dt$는 $t$까지 도달한 광선이 바로 다음 짧은
 적분은 광선 위의 표본점으로 근사한다.
 NeRF는 구간을 $N$개의 같은 칸으로 나누고, 칸마다 점 하나를 균일하게 뽑는다(stratified sampling).
 학습 중에 매번 다른 위치를 뽑으므로 MLP는 고정된 격자점이 아니라 연속된 위치에서 학습된다.
-$i$번째 점의 density와 색을 $\sigma_i$, $\mathbf c_i$, 다음 점까지의 거리를 $\delta_i$라 하면 적분은 다음 합이 된다.
+$i$번째 점의 density와 색을 $\sigma_i$, $\mathbf c_i$, 다음 점까지의 거리를 $\delta_i$라 하자.
+이 구간 안에서는 density와 색이 일정하다고 둔다.
+그러면 구간 하나를 막히지 않고 통과할 확률은 $e^{-\sigma_i\delta_i}$이고, 그 안에서 막힐 확률은 $1-e^{-\sigma_i\delta_i}$다.
+$\delta_i$가 작으면 이 값은 $\sigma_i\delta_i$와 거의 같지만, $\delta_i$가 커도 1을 넘지 않는다.
+적분은 다음 합이 된다.
 
 $$
 \hat C(\mathbf r)=\sum_{i=1}^{N}T_i\,\alpha_i\,\mathbf c_i,
@@ -178,15 +185,9 @@ NeRF는 hierarchical sampling으로 색에 기여하는 곳에 점을 몰아준�
 학습 손실에는 coarse와 fine 두 렌더링의 오차를 모두 더한다.
 
 그래도 계산량은 크다.
-NeRF는 렌더링할 때 광선 하나에 coarse 64번, fine 192번, 모두 256번 MLP를 계산한다.
-이미지 한 장은 광선 64만~76만 개라서 MLP 계산이 1.5억~2억 번 필요하고, V100 GPU(graphics processing unit) 한 대로 장당 약 30초가 걸린다.
-학습도 장면 하나에 V100 한 대로 약 1~2일 동안 10만~30만 회 갱신한다.
-
-격자와 작은 MLP를 함께 쓰는 hybrid 표현은 이 비용 가운데 MLP의 크기를 줄인다.
-Instant-NGP는 여러 해상도의 격자에 학습 가능한 feature를 저장하는 hash grid를 두고, 표본점마다 주변 feature를 보간해 작은 MLP에 넣는다.[^instant-ngp]
-원논문은 NeRF를 포함한 여러 task에서 학습 시간을 초에서 분 단위로 줄였다고 보고한다.
-하지만 광선마다 많은 점을 뽑아 하나씩 계산하는 구조는 그대로다.
-3DGS 논문이 큰 실제 장면으로 이루어진 Mip-NeRF 360 데이터셋에서 잰 Instant-NGP(Base 설정)는 학습에 5분 37초가 걸렸고, 렌더링 속도는 11.7 fps(frames per second)였다.
+NeRF는 렌더링할 때 광선 하나에 MLP를 256번 계산해, V100 GPU(graphics processing unit) 한 대로 이미지 한 장에 약 30초가 걸리고 학습은 장면 하나에 1~2일이 걸린다.
+Instant-NGP처럼 격자에 feature를 저장하고 작은 MLP만 쓰는 hybrid 표현은 학습을 분 단위로 줄였다.[^instant-ngp]
+하지만 광선마다 많은 점을 계산하는 구조는 그대로라서, 큰 실제 장면에서 렌더링 속도는 11.7 fps(frames per second)로 실시간에 못 미친다.
 
 ## 3. 3D Gaussian Splatting
 
@@ -205,7 +206,7 @@ Gaussian 하나는 다음 파라미터를 가진다.
 공간의 점 $\mathbf x$에서 Gaussian의 값은 $G(\mathbf x)=\exp\big(-\tfrac12(\mathbf x-\boldsymbol\mu)^\top\Sigma^{-1}(\mathbf x-\boldsymbol\mu)\big)$이다.
 원논문은 불투명도를 $\alpha$로 쓰지만, 이 노트는 렌더링 식의 $\alpha_i$와 구분하려고 $o$로 쓴다.
 
-공분산은 양의 준정부호(positive semi-definite) 행렬이어야 의미가 있다.
+공분산은 어느 방향으로 재도 분산이 음수가 아니어야 한다(양의 준정부호, positive semi-definite).
 Gradient descent로 $\Sigma$의 원소를 직접 갱신하면 이 조건이 쉽게 깨진다.
 그래서 3DGS는 공분산을 회전 $R$과 축별 크기 $S$로 나눠 저장한다.
 
@@ -214,14 +215,17 @@ $$
 $$
 
 $S$는 3차원 scale 벡터 $\mathbf s$를 대각에 놓은 행렬이고, $R$은 단위 quaternion $\mathbf q$에서 만든 회전 행렬이다.
+이 식은 단위 구를 축마다 $\mathbf s$만큼 늘린 뒤($S$) $R$로 돌린다는 뜻이다.
+$\mathbf s$의 세 값이 타원체 세 축의 반지름(표준편차)이고, $R$의 세 열이 그 축의 방향이다.
 예를 들어 $\mathbf s=(0.2,0.1,0.1)$이고 회전이 없으면 $\Sigma=\operatorname{diag}(0.04,0.01,0.01)$로, x축 방향으로 긴 타원체다.
 이 타원체를 z축 둘레로 90도 돌리면 $\Sigma=\operatorname{diag}(0.01,0.04,0.01)$이 되어 긴 축이 y축으로 옮겨 간다.
 학습한 축별 크기 변수에는 지수 함수를 적용해 양수로 만들고, 회전 변수는 길이 1로 정규화한 뒤 사용한다.
-어떤 벡터 $\mathbf v$에 대해서도 $\mathbf v^\top\Sigma\mathbf v=\lVert S^\top R^\top\mathbf v\rVert^2\ge0$이고, scale이 모두 양수이면 $\mathbf v\neq\mathbf 0$일 때 이 값이 0보다 크다.
-이렇게 구성한 $\Sigma$는 양의 정부호여서 Gaussian 식의 역행렬도 정의된다.
+이렇게 만든 $\Sigma$는 항상 올바른 공분산이고, Gaussian 식에 필요한 역행렬도 정의된다.<Sidenote>어떤 벡터 $\mathbf v$에 대해서도 $\mathbf v^\top\Sigma\mathbf v=\lVert S^\top R^\top\mathbf v\rVert^2\ge0$이고, scale이 모두 양수이면 $\mathbf v\neq\mathbf 0$일 때 이 값이 0보다 크다.</Sidenote>
 
 SH는 구면 위의 함수를 기저 함수의 합으로 나타내는 방법이다.
-0차 계수는 방향과 무관한 색이고, 차수를 올릴수록 방향에 따른 변화를 더 세밀하게 나타낸다.
+Positional encoding이 좌표를 여러 주파수의 사인과 코사인으로 펼치듯, SH는 방향을 여러 주파수의 구면 함수로 펼친다.
+0차는 방향과 무관한 상수, 1차는 한쪽이 밝고 반대쪽이 어두운 변화이고, 차수를 올릴수록 방향에 따른 변화를 더 세밀하게 나타낸다.
+색은 이 기저 함수에 계수를 곱해 더한 값이다.
 3DGS는 3차까지의 SH를 쓴다.
 3차까지의 기저 함수는 $1+3+5+7=16$개이고 색 채널마다 계수를 따로 두므로 계수는 48개다.
 
@@ -237,8 +241,11 @@ SH는 구면 위의 함수를 기저 함수의 합으로 나타내는 방법이�
 Gaussian 중심을 카메라 좌표로 옮긴 뒤 원근 투영하면 화면 타원의 중심 $(u,v)$가 나온다.
 타원의 크기와 기울기는 중심 주변의 작은 3D 변위가 화면에서 어떻게 늘어나거나 줄어드는지로 정한다.
 원근 투영은 비선형이므로 중심 근처에서 1차 근사한다.
+원근 투영을 그대로 적용하면 투영된 모양이 정확한 Gaussian으로 남지 않는다.
+Gaussian이 화면에서 차지하는 영역은 작으므로, 그 안에서는 투영을 선형 변환으로 보아도 오차가 작다.
 세계 좌표의 변위 $\Delta\mathbf x$는 카메라 좌표에서 $W\Delta\mathbf x$가 되고, 화면에서는 $JW\Delta\mathbf x$가 된다.
-공분산이 $\Sigma$인 변수에 행렬 $A$를 곱하면 공분산은 $A\Sigma A^\top$이 되므로, $A=JW$를 넣는다.
+1차원에서 확률변수를 $a$배 하면 분산은 $a^2$배가 된다.
+행렬 $A$를 곱할 때도 마찬가지로 공분산의 양쪽에 $A$가 한 번씩 곱해져 $A\Sigma A^\top$이 되므로, $A=JW$를 넣는다.
 
 $$
 \Sigma'=JW\Sigma W^\top J^\top
@@ -248,7 +255,7 @@ $W$는 세계 좌표에서 카메라 좌표로 옮기는 변환의 선형 부분
 원논문의 표기를 따라 $W$로 쓰며, Gaussian의 회전 $R$과는 다른 행렬이다.
 평행이동을 해도 카메라 좌표계에서의 3D 공분산은 그대로다.
 $J$는 그 중심에서 화면 좌표 $(u,v)$를 카메라 좌표 $(X_c,Y_c,Z_c)$로 미분한 $2\times3$ Jacobian이다.
-Pinhole 투영 $u=f_xX_c/Z_c+c_x$, $v=f_yY_c/Z_c+c_y$를 미분하면 다음과 같다.
+Pinhole 투영 $u=f_xX_c/Z_c+c_x$, $v=f_yY_c/Z_c+c_y$($f_x,f_y$는 픽셀 단위 초점거리, $(c_x,c_y)$는 주점)를 미분하면 다음과 같다.
 
 $$
 J=\begin{pmatrix}
@@ -257,6 +264,8 @@ f_x/Z_c&0&-f_xX_c/Z_c^2\\
 \end{pmatrix}.
 $$
 
+앞 두 열의 $f/Z_c$는 같은 물체가 멀수록 작게 찍히는 원근 효과다.
+셋째 열은 광축에서 벗어난 점이 앞뒤로 움직일 때 화면에서 옆으로 밀리는 정도이고, 광축 위의 점이면 0이다.
 중심의 깊이가 달라지면 $J$도 변하므로 같은 Gaussian이라도 화면에 맺히는 타원의 크기는 달라진다.
 이 표기에서 $W$와 $\Sigma$는 각각 $3\times3$이고, $\Sigma'$는 곧바로 화면 타원의 모양을 정하는 $2\times2$ 공분산이다.
 
@@ -278,20 +287,23 @@ $$
 색 $\mathbf c_i$는 보는 방향을 넣어 SH를 계산해 얻는다.
 
 알파 합성을 하려면 Gaussian을 앞에서 뒤로 정렬해야 한다.
-픽셀마다 따로 정렬하면 비싸므로, 3DGS는 이미지 전체의 Gaussian을 한 번에 정렬한다.
-화면을 16×16 픽셀 tile로 나누고, 각 Gaussian이 걸치는 모든 tile의 목록에 그 Gaussian의 번호를 기록한다.
-GPU는 이 항목들을 (tile ID, 깊이) 순으로 한 번에 정렬한다.
-그러면 tile마다 깊이 순서의 목록이 생긴다.
-각 픽셀은 자기 tile의 목록을 앞에서부터 읽으며 알파 합성하다가, 누적 불투명도가 1에 가까워지면 멈춘다.
+3DGS는 화면을 16×16 픽셀 tile로 나누고, Gaussian을 깊이 순으로 한 번만 정렬한 뒤 tile마다 병렬로 픽셀 색을 합성한다.
+픽셀마다 다시 정렬하지 않으므로, 겹친 Gaussian의 실제 앞뒤가 픽셀마다 다르면 합성 순서는 근사가 된다.
 
 <Figure src={gsRaster.src} alt="(a) 빨강, 초록, 파랑 3D Gaussian이 화면에 타원으로 투영된다. (b) 화면이 네 tile로 나뉘고 각 타원이 하나 이상의 tile에 걸친다. (c) 여러 tile에 걸친 Gaussian의 번호가 각 tile의 목록에 기록되고, 목록 항목들이 tile 번호와 깊이 순으로 정렬된다. (d) Tile 하나 안의 픽셀 C1부터 C4마다, 정렬된 Gaussian의 불투명도와 색으로 쓴 합성 식이 적혀 있다." caption="3DGS의 렌더링 순서. (a) Gaussian을 화면에 투영하고 (b) 화면을 tile로 나눈 뒤 (c) Gaussian 번호를 (tile ID, 깊이) 순으로 정렬하고 (d) tile마다 독립적으로 픽셀 색을 계산한다." source="Chen & Wang (2026), Figure 2 · CC BY 4.0" wide />
 
 [그림 원문](https://arxiv.org/abs/2401.03890) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
-정렬은 Gaussian마다 하나의 깊이로 한 번만 하고, 픽셀별로 다시 정렬하지 않는다.
-그래서 겹친 Gaussian의 실제 앞뒤가 픽셀마다 다를 때 합성 순서는 근사가 된다.
+<Details summary="Tile 정렬과 역전파의 세부">
+
+픽셀마다 따로 정렬하면 비싸므로, 3DGS는 이미지 전체의 Gaussian을 한 번에 정렬한다.
+각 Gaussian이 걸치는 모든 tile의 목록에 그 Gaussian의 번호를 기록하고, GPU는 이 항목들을 (tile ID, 깊이) 순으로 한 번에 정렬한다.
+그러면 tile마다 깊이 순서의 목록이 생긴다.
+각 픽셀은 자기 tile의 목록을 앞에서부터 읽으며 알파 합성하다가, 누적 불투명도가 1에 가까워지면 멈춘다.
 겹치는 Gaussian이 작으면 화면에서 앞뒤 순서가 뒤바뀌는 영역도 작아져 오차가 덜 눈에 띈다.
 정렬 순서와 픽셀에 기여하는 Gaussian 집합이 고정된 구간에서는 투영과 알파 합성을 미분할 수 있다.
+</Details>
+
 픽셀 오차의 gradient는 그 색에 기여한 Gaussian의 중심, 공분산, 불투명도와 SH 계수로 전달된다.
 
 ### 3-3. NeRF와 같은 합성 식
@@ -326,7 +338,7 @@ Gradient descent는 Gaussian의 위치와 모양을 바꾸지만 개수는 그�
 3DGS는 공간에 놓는 Gaussian의 개수를 최적화 도중에 조절하고, 이 절차를 *adaptive density control*이라 한다.
 
 1. 100회 갱신마다, 화면에 투영된 중심 위치에 대한 손실 gradient의 크기를 그 Gaussian이 보인 뷰들에서 평균해 문턱값(0.0002)을 넘는 Gaussian을 고른다.
-   위치를 조정할 필요가 큰 Gaussian으로 본다.
+   위치 gradient가 크다는 것은 최적화가 그 Gaussian을 크게 옮기려 한다는 뜻이고, 원논문은 이런 곳을 아직 형상이 잘 복원되지 않은 영역으로 본다.
 2. 그 가운데 작은 Gaussian은 같은 크기의 복제본을 하나 더 둔다(clone).
 3. 큰 Gaussian은 원래 Gaussian을 확률분포로 삼아 새 중심 두 개를 뽑고, 크기를 1.6으로 나눈 Gaussian 둘로 바꾼다(split).
 4. 불투명도가 임계값보다 낮아 거의 투명한 Gaussian을 지운다(prune).
@@ -407,12 +419,16 @@ DUSt3R는 두 이미지의 pointmap $X^{1,1}$, $X^{2,1}$을 모두 첫 이미지
 예측과 정답을 각각 점들의 평균 거리로 나눠 배율을 맞춘 뒤, 대응하는 점 사이의 거리를 줄이는 회귀로 학습한다.
 
 카메라 파라미터는 pointmap에서 꺼낸다.
+
+<Details summary="Pointmap에서 초점거리와 상대 pose를 구하는 방법">
+
 첫 카메라의 주점(principal point)이 이미지 중심에 있고 픽셀이 정사각형이라고 가정하면, 내부 파라미터 가운데 남는 미지수는 초점거리 $f$뿐이다.
 Pointmap의 각 점을 카메라로 투영하면 자기 픽셀에 떨어져야 하므로, 모든 픽셀에서 이 조건을 가장 잘 맞추는 $f$를 고르면 된다.
 예를 들어 이미지 중심에서 오른쪽으로 100픽셀 떨어진 픽셀의 점이 $(x,y,z)=(0.5,\,0,\,2.5)$라면, 투영 관계 $100=f\times0.5/2.5$에서 $f=500$픽셀이다.
 두 카메라의 상대 pose를 구하는 한 방법은 사진 순서를 뒤집어 모델을 한 번 더 호출하는 것이다.
 그러면 첫 사진의 각 픽셀에 대해 첫 카메라 기준 좌표 $X^{1,1}$과 둘째 카메라 기준 좌표 $X^{1,2}$를 모두 얻는다.
 같은 픽셀에서 나온 점끼리 짝지은 뒤 두 예측의 배율 차이까지 고려해 정렬하면, 첫 좌표계를 둘째 좌표계에 맞추는 회전과 상대적 이동을 구할 수 있다.
+</Details>
 
 DUSt3R는 쌍 단위로 동작한다.
 이미지가 여러 장이면 여러 쌍의 pointmap을 따로 예측한 뒤, 이들을 한 좌표계로 맞추는 global alignment 최적화를 따로 돌린다.
@@ -424,7 +440,6 @@ VGGT는 이미지 한 장부터 수백 장까지를 한 번에 받아, 카메라
 점 추적은 한 이미지에서 고른 query 점이 다른 이미지들의 어느 2D 위치에 있는지를 내는 출력이다.
 DUSt3R처럼 3D 출력은 모두 첫 카메라의 좌표계로 표현한다.
 VGGT는 각 이미지를 patch token으로 바꾸고, 한 이미지 안의 token끼리 보는 self-attention과 모든 이미지의 token이 함께 보는 self-attention을 번갈아 쌓는다.
-카메라는 이미지마다 회전 quaternion 4개, 이동 3개, field of view 2개 값으로 낸다.
 
 모든 이미지를 한 번에 보므로, DUSt3R와 달리 여러 장을 맞추는 별도 최적화가 필요 없다.
 예측한 카메라와 3D 점은 SfM으로 구한 값 대신 장면 복원의 입력으로 쓸 수 있다.
@@ -446,10 +461,15 @@ SfM으로 얻은 pose는 장면마다 배율이 임의로 정해지므로, 이 �
 학습 때는 동영상의 두 프레임에서 Gaussian을 예측하고, 그 Gaussian을 다른 프레임의 카메라로 렌더링한다.
 렌더링한 색과 실제 프레임이 일치하도록 픽셀 오차와 지각적 오차를 줄인다.
 그런데 깊이 구간을 이산적으로 뽑는 선택 자체에는 gradient를 흘릴 수 없다.
-pixelSplat은 Gaussian의 불투명도를 뽑힌 구간의 확률과 같게 둔다.
+pixelSplat은 Gaussian의 불투명도를 뽑힌 구간의 확률과 같게 두어 이 문제를 피한다.
+
+<Details summary="불투명도로 깊이 확률에 gradient를 보내는 방법">
+
 그 위치의 Gaussian을 더 불투명하게 했을 때 렌더링 오차가 줄면, 같은 갱신이 그 깊이를 다시 뽑을 확률도 높인다.
 예를 들어 세 깊이 구간의 확률이 $(0.1,0.7,0.2)$이고 둘째 구간이 뽑혔다면, Gaussian을 둘째 구간의 깊이에 놓고 불투명도를 0.7로 둔다.
 렌더링 손실이 이 불투명도를 올리라는 gradient를 보내면, 불투명도가 곧 확률값이므로 둘째 구간의 확률이 함께 오른다.
+</Details>
+
 pixelSplat은 두 사진에 보인 부분을 복원하며, 원논문은 어느 사진에도 보이지 않은 부분을 생성하지 못하는 점을 한계로 밝힌다.
 
 ### 4-4. 장면별 최적화와의 비교
@@ -462,7 +482,7 @@ pixelSplat은 두 사진에 보인 부분을 복원하며, 원논문은 어느 �
 | pixelSplat | 이미지 쌍 | 입력으로 필요 | 없음 | 3D Gaussian |
 
 카메라 예측과 장면별 최적화는 함께 쓸 수 있다.
-VGGT 논문은 VGGT의 카메라 예측에서 출발해 bundle adjustment를 더 돌리면 카메라 정확도가 더 오른다고 보고한다(AUC@30 기준 RealEstate10K 85.3에서 93.5, CO3Dv2 88.2에서 91.8).
+VGGT 논문은 VGGT의 카메라 예측에서 출발해 bundle adjustment를 더 돌리면 카메라가 더 정확해진다고 보고한다.
 
 [^survey]: Chen, G., & Wang, W. (2026). A Survey on 3D Gaussian Splatting. *ACM Computing Surveys*, 58(12), 1–39. [논문](https://arxiv.org/abs/2401.03890).
 [^colmap]: Schönberger, J. L., & Frahm, J.-M. (2016). Structure-from-Motion Revisited. *CVPR*. [논문](https://openaccess.thecvf.com/content_cvpr_2016/html/Schonberger_Structure-From-Motion_Revisited_CVPR_2016_paper.html).
