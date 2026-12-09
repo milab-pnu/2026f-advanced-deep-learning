@@ -122,7 +122,6 @@ Euler 한 step은 정확한 주변 velocity를 써도 $z+(\mathbb E[y]-z)=\mathb
 
 실제 이미지에서도 같은 일이 일어난다.
 CIFAR-10에서 1-rectified flow를 오차에 맞춰 step 크기를 스스로 조절하는 Runge–Kutta 계열 solver(RK45)로 끝까지 풀면 FID(Fréchet inception distance, 낮을수록 좋음)가 2.58이지만, Euler 한 step으로 풀면 378이다.
-Rectified flow 원논문에서 diffusion의 probability flow ODE(PF-ODE)를 Euler 한 step으로 풀었을 때도 FID는 451이었다.
 
 ## 2. Reflow를 통한 생성 궤적의 직선화
 
@@ -275,9 +274,8 @@ Distillation은 여러 step으로 푼 결과를 적은 step의 모델이 재현�
 | 1-rectified flow | 378 | 6.18 | 2.58 (127) |
 | 2-rectified flow | 12.21 | 4.85 | 3.36 (110) |
 | 3-rectified flow | 8.15 | 5.21 | 3.96 (104) |
-| Diffusion PF-ODE (DDPM과 같은 noise 경로) | 451 | 16.23 | 3.93 (140) |
 
-표에서 reflow의 효과가 가장 큰 곳은 Euler 한 step 열이다.
+표에서 reflow의 효과가 가장 큰 곳은 Euler 한 step 열이다.<Sidenote>같은 논문에서 diffusion의 ODE(DDPM과 같은 noise 경로)는 Euler 한 step에서 451, distillation을 더해 16.23, RK45 전체 풀이에서 3.93(NFE 140)이었다.</Sidenote>
 두 번째 reflow는 이 열에서는 도움이 되지만, distillation까지 적용한 열에서는 한 번만 reflow한 모델(2-rectified flow)의 FID가 가장 낮다.
 
 대가는 두 가지다.
@@ -294,7 +292,7 @@ CIFAR-10 실험에서는 reflow 한 번마다 ODE를 끝까지 풀어 400만 쌍
 
 Reflow의 첫 flow가 꼭 rectified flow일 필요는 없다.
 Noise를 데이터로 보내는 ODE라면 무엇이든 끝점 쌍을 만들 수 있다.
-InstaFlow는 Stable Diffusion의 PF-ODE를 첫 flow로 삼았다.[^instaflow]
+InstaFlow는 Stable Diffusion의 probability flow ODE를 첫 flow로 삼았다.[^instaflow]
 Stable Diffusion에 prompt를 주고 25 step DPM-Solver로 ODE를 풀어 (noise, 이미지) 쌍을 만들었다.
 그 쌍으로 텍스트 조건 reflow를 해 2-rectified flow를 얻고, 다시 한 step으로 distillation했다.
 
