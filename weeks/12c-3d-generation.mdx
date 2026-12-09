@@ -53,7 +53,7 @@ Objaverse-XL은 웹의 여러 출처를 더해 1,000만 개를 넘겼다.[^objav
 
 DreamFusion은 텍스트에서 3D를 만드는 문제를 최적화 문제로 바꾼다.
 3D 표현의 파라미터를 $\theta$라 하자.
-DreamFusion은 NeRF 계열의 radiance field를 쓰므로 $\theta$는 MLP의 가중치다.
+DreamFusion은 NeRF 계열의 radiance field를 쓰므로 $\theta$는 MLP(multi-layer perceptron)의 가중치다.
 카메라의 내부·외부 파라미터 $\pi$를 하나 고르면, 미분 가능한 volume rendering이 이미지 $x=g(\theta,\pi)$를 만든다.
 목표는 어떤 카메라에서 렌더링해도 $x$가 텍스트 조건 $c$에 맞는 그럴듯한 이미지가 되게 하는 $\theta$를 찾는 것이다.
 
@@ -118,9 +118,9 @@ $$
 \nabla_\theta L_{\mathrm{SDS}}=\mathbb{E}_{t,\epsilon}\Bigl[w(t)\,\bigl(\hat\epsilon(x_t,t,c)-\epsilon\bigr)\frac{\partial x}{\partial\theta}\Bigr].
 $$
 
-직관은 간단하다.
-렌더링이 이미 “파란 의자” 사진처럼 보이면 diffusion model은 섞은 noise를 거의 그대로 맞히므로 차가 0에 가깝고, 갱신이 거의 일어나지 않는다.
-렌더링이 어색하면 모델은 어색한 부분까지 noise로 여겨 예측하므로 차가 생긴다.
+직관은 이렇다.
+렌더링이 모델이 그럴듯하다고 보는 “파란 의자” 이미지에 가까울수록 이 차가 작아지고, 어색할수록 커진다.
+다만 noise가 크면 진짜 사진에서도 표본 하나의 차는 0이 아니며, 여러 $t$와 $\epsilon$에 걸친 평균이 갱신 방향을 정한다.
 
 이 차를 식으로 읽어 보자.
 $x_t$ 식에서 $\epsilon$ 자리에 예측 $\hat\epsilon$을 넣고 $x$에 대해 풀면, 모델이 $x_t$를 보고 떠올린 깨끗한 이미지 $\hat x_0=(x_t-\sqrt{1-\bar\alpha_t}\,\hat\epsilon)/\sqrt{\bar\alpha_t}$를 얻는다.
@@ -132,15 +132,11 @@ $$
 
 SDS gradient는 렌더링 $x$와 모델이 떠올린 깨끗한 이미지 $\hat x_0$의 차이에 비례한다.
 갱신은 렌더링을 $\hat x_0$ 쪽으로 당긴다.
-
-PyTorch에서 한 표본의 렌더링 결과가 텐서 `x`이면, `x.backward((w * (eps_hat - eps)).detach())`로 이 갱신에 필요한 gradient를 계산할 수 있다.
-괄호 안의 텐서는 각 픽셀과 채널에 전달할 미분값이다.
-`detach()`는 noise 예측 모델로 이어지는 계산 경로를 끊고, `x`에서 3D 파라미터로 이어지는 렌더러의 계산 경로는 유지한다.
 카메라를 바꾸면 렌더링도 달라지지만 갱신하는 대상은 같은 3D 장면이다.
 
 <Callout type="example">
 1차원 가상 예시로 계산해 보자.
-학습 데이터가 모두 $y=2$ 한 점이라고 하면, $x_t$ 식에 $x=2$를 넣고 $\epsilon$에 대해 푼 완벽한 noise 예측 모델은 $\hat\epsilon(x_t)=(x_t-2\sqrt{\bar\alpha_t})/\sqrt{1-\bar\alpha_t}$를 낸다.
+학습 데이터가 모두 $y=2$ 한 점이라고 하면, $x_t$ 식의 $x$ 자리에 데이터 $y=2$를 넣고 $\epsilon$에 대해 푼 완벽한 noise 예측 모델은 $\hat\epsilon(x_t)=(x_t-2\sqrt{\bar\alpha_t})/\sqrt{1-\bar\alpha_t}$를 낸다.
 렌더러는 항등 함수 $x=\theta$로 두고, 현재 $\theta=0$, $\bar\alpha_t=0.64$, $w(t)=1$이라 하자.
 $\epsilon=0.5$를 뽑으면 $x_t=0.8\times0+0.6\times0.5=0.3$이고 $\hat\epsilon=(0.3-1.6)/0.6\approx-2.17$이다.
 SDS gradient는 $\hat\epsilon-\epsilon\approx-2.67$이다.
@@ -148,19 +144,23 @@ SDS gradient는 $\hat\epsilon-\epsilon\approx-2.67$이다.
 $\epsilon=-1$을 뽑아도 $x_t=-0.6$, $\hat\epsilon\approx-3.67$이므로 gradient는 다시 $-2.67$이다.
 이 예에서는 $\hat\epsilon-\epsilon=\tfrac{4}{3}(\theta-2)$로 $\epsilon$이 완전히 지워진다.
 학습률 0.1로 한 번 갱신하면 $\theta$는 0에서 약 0.27로 데이터 쪽에 다가가고, $\theta=2$에 이르면 gradient가 0이 된다.
-$\epsilon$을 빼지 않고 $\hat\epsilon$만 쓰면 gradient가 $-2.17$, $-3.67$처럼 뽑은 noise에 따라 흔들린다.
-실제 모델에서는 noise가 완전히 지워지지는 않는다.
-DreamFusion은 이 보정으로 갱신 방향의 분산을 줄였다.
+데이터가 한 점뿐인 이 예와 달리, 실제 모델에서는 noise가 완전히 지워지지는 않는다.
 </Callout>
+
+PyTorch에서 한 표본의 렌더링 결과가 텐서 `x`이면, `x.backward((w * (eps_hat - eps)).detach())`로 이 갱신에 필요한 gradient를 계산할 수 있다.
+괄호 안의 텐서는 각 픽셀과 채널에 전달할 미분값이다.
+`detach()`는 noise 예측 모델로 이어지는 계산 경로를 끊고, `x`에서 3D 파라미터로 이어지는 렌더러의 계산 경로는 유지한다.
 
 이 갱신은 현재 렌더링에 noise를 더한 분포 $q$를 diffusion model이 선호하는 이미지 분포 $p$에 가까이 옮긴다.
 Score는 log density를 입력으로 미분한 벡터로 density가 커지는 방향을 가리키며, noise 예측에 $-1/\sqrt{1-\bar\alpha_t}$를 곱하면 얻는다.
 DreamFusion은 모델의 score가 정확할 때 이 방향이 시간별 $\mathrm{KL}(q\|p)$의 가중합을 줄이는 방향임을 보였다.
-최적화하는 쪽 $q$를 앞에 둔 이 reverse KL은 $p$의 여러 봉우리 가운데 하나에 $q$를 몰아넣기만 해도 작아진다.
+KL을 미분하면 $\hat\epsilon$만 남는데, $\epsilon$은 평균이 0이라 빼도 기댓값은 같고 뽑은 noise에 따른 흔들림만 줄어든다.
+앞의 예시에서 $\hat\epsilon$만 쓰면 gradient가 $-2.17$, $-3.67$로 흔들리지만 $\epsilon$을 빼면 둘 다 $-2.67$이다.
+
+최적화하는 쪽 $q$를 앞에 둔 이 reverse KL은 distribution matching distillation이 줄이는 KL과 같은 방향이고, $p$의 여러 봉우리 가운데 하나에 $q$를 몰아넣기만 해도 작아진다.
 이 성질을 mode-seeking이라 한다.
-“파란 의자” 이미지 분포에는 서로 다른 의자들이 여러 봉우리로 있다.
-Reverse KL은 $q$가 봉우리 사이, 곧 여러 의자를 섞은 듯한 어중간한 이미지에 놓이면 크게 벌하지만, 다른 봉우리를 놓치는 것은 거의 벌하지 않는다.
-그래서 3D는 가장 전형적인 의자 하나로 끌려가고, seed를 바꿔도 비슷한 결과가 나온다.
+“파란 의자” 이미지 분포에는 서로 다른 의자들이 여러 봉우리로 있지만, $q$는 그 가운데 일부만 덮어도 벌을 거의 받지 않는다.
+게다가 noise가 큰 시간대에서는 봉우리들이 뭉개져 하나로 합쳐지므로, 그 시간대의 갱신은 여러 의자의 평균 같은 매끈한 이미지 쪽을 가리킨다.
 
 <Details summary="SDS gradient의 유도와 KL divergence">
 
@@ -203,16 +203,16 @@ $\partial x/\partial\theta$는 $\epsilon$과 무관하고 $\mathbb{E}[\epsilon]=
 
 ### 2-3. SDS의 한계
 
-첫째 한계는 guidance다.
+첫째 한계는 품질과 다양성이고, 큰 guidance가 여기에 얽혀 있다.
 DreamFusion은 guidance scale을 이 노트의 표기로 $s=101$이라는, 이미지 생성보다 훨씬 큰 값으로 둔다.<Sidenote>원논문은 결합식을 $(1+\omega)\epsilon_c-\omega\epsilon_u$로 쓰고 $\omega=100$을 썼으므로 $s=1+\omega=101$이다. 저자들이 이미지 생성에 인용한 범위는 $\omega=5$에서 $30$이다.</Sidenote>
 DreamFusion은 guidance를 키울수록 품질이 좋아졌고, 작은 guidance에서 결과가 지나치게 매끈해지는 것은 mode-seeking 목표 때문일 것이라고 추정했다.
 그리고 SDS 결과가 일반 diffusion 표본보다 색이 과포화되고 세부가 뭉개지며, seed를 바꿔도 비슷하게 나와 다양성이 낮다고 한계로 적었다.
 낮은 다양성도 mode-seeking 성질 탓으로 추정했다.
 
-$\hat x_0$ 해석으로 이 현상을 읽어 볼 수 있다.
+원논문의 설명은 아니지만 $\hat x_0$ 해석으로 이렇게 읽어 볼 수 있다.
 Guidance가 작으면 뽑은 $t$와 $\epsilon$마다 모델이 떠올리는 깨끗한 이미지가 서로 다른 의자여서 갱신 방향이 엇갈리고, 그 평균은 매끈하게 뭉개진다.
-Guidance를 키우면 떠올리는 이미지가 한쪽으로 모여 방향이 일관된다.
-하지만 CFG는 조건부 예측과 무조건 예측의 차를 $s$배로 늘리므로, “파란”처럼 텍스트가 강조하는 특징이 과장되어 색이 과포화된다.
+Guidance를 키우면 떠올리는 이미지가 한쪽으로 모여 엇갈림이 줄지만 없어지지는 않는다.
+또 CFG는 조건부 예측과 무조건 예측의 차를 $s$배로 늘리므로, “파란”처럼 텍스트가 강조하는 특징이 과장되어 과포화로 이어질 수 있다.
 
 ProlificDreamer는 렌더러를 항등 함수로 둔 2D 실험으로 이 문제를 3D 표현과 분리해 살폈다.[^prolificdreamer]
 이 실험에서 SDS는 이미지 생성에 흔히 쓰는 작은 guidance scale에서도, DreamFusion이 쓴 큰 guidance scale에서도 좋은 이미지를 내지 못했다.
@@ -225,7 +225,15 @@ VSD는 3D 파라미터를 한 점 대신 분포로 둔다.<Sidenote>VSD는 동�
 SDS가 빼는 $\epsilon$은 렌더링과 무관한 무작위 값이다.
 VSD는 그 자리에, 지금까지의 렌더링 이미지로 계속 미세조정하는 두 번째 diffusion model의 noise 예측을 넣는다.
 이 모델은 사전학습한 diffusion model에 LoRA(low-rank adaptation)를 붙인 것으로, distribution matching distillation에서 student 분포의 score를 추정하는 모델과 같은 역할을 한다.
-그러면 갱신 방향은 사전학습 모델이 그럴듯하다고 보는 이미지와 현재 렌더링들이 실제로 보이는 모습의 차가 되어, 렌더링을 한 점으로 몰지 않고 렌더링 분포 전체를 사전학습 모델의 분포에 맞춘다.
+그 예측을 $\hat\epsilon_\phi$라 하면 gradient는 다음과 같다.
+
+$$
+\nabla_\theta L_{\mathrm{VSD}}=\mathbb{E}_{t,\epsilon}\Bigl[w(t)\,\bigl(\hat\epsilon(x_t,t,c)-\hat\epsilon_\phi(x_t,t,c,\pi)\bigr)\frac{\partial x}{\partial\theta}\Bigr].
+$$
+
+SDS 식에서 $\epsilon$만 LoRA 모델의 예측으로 바뀌었다.
+갱신 방향은 사전학습 모델이 그럴듯하다고 보는 이미지와 현재 렌더링들이 실제로 보이는 모습의 차가 된다.
+그래서 렌더링을 한 점으로 몰지 않고 렌더링 분포 전체를 사전학습 모델의 분포에 맞춘다.
 VSD는 이미지 생성에서 흔히 쓰는 guidance scale 7.5에서 동작하지만, 물체 하나를 만드는 데 여전히 몇 시간이 걸린다.
 
 둘째 한계는 여러 방향에 앞면이 생기는 문제다.
@@ -257,9 +265,9 @@ V100 한 대에서 사진 한 장을 입력으로 받으면 두 단계가 각각
 
 Janus 문제를 줄이는 한 방법은 각 이미지의 시점과 여러 이미지 사이의 관계를 학습시키는 것이다.
 Multi-view diffusion은 2D diffusion model을 3D 자산의 렌더링 이미지로 미세조정해 카메라를 알게 만든다.
+3D 자산을 렌더링할 때는 카메라를 직접 배치하므로, 같은 물체를 다른 시점에서 본 이미지와 각 시점의 정답 카메라를 함께 얻는다.
 학습한 시점 정보는 두 가지 방식으로 쓰인다.
 현재 3D 물체를 렌더링해 그 결과를 평가하고 물체를 갱신할 수도 있고, 여러 시점의 이미지를 먼저 생성한 뒤 그 이미지들에서 3D를 복원할 수도 있다.
-3D 자산을 렌더링할 때는 카메라를 직접 배치하므로, 같은 물체를 다른 시점에서 본 이미지와 각 시점의 정답 카메라를 함께 얻는다.
 
 ### 3-1. 카메라를 조건으로 한 새 시점
 
@@ -269,10 +277,9 @@ Zero-1-to-3는 물체 사진 한 장과 카메라의 상대 이동을 받아, �
 Zero-1-to-3는 이 쌍으로 Stable Diffusion을 미세조정한다.
 
 조건은 두 경로로 들어간다.
-입력 사진의 CLIP embedding에 상대 시점을 붙인 벡터는 cross-attention으로 들어가 물체가 무엇인지를 전한다.
+입력 사진의 CLIP embedding에 상대 시점을 붙인 벡터는 cross-attention으로 들어가 물체가 무엇인지를 전한다.<Sidenote>공식 구현에서 상대 시점은 극각(polar angle, 위쪽 축에서 잰 각으로 90도에서 고도를 뺀 값)의 변화, 방위각 변화의 사인과 코사인, 거리의 변화라는 네 값이다.</Sidenote>
 입력 사진을 이미지 encoder로 압축한 latent는 생성 중인 latent와 채널 방향으로 이어 붙인다.
 이렇게 하면 입력 사진의 어느 위치에 어떤 세부가 있었는지도 모델에 전달된다.
-공식 구현에서 상대 시점은 극각(polar angle, 위쪽 축에서 잰 각으로 90도에서 고도를 뺀 값)의 변화, 방위각 변화의 사인과 코사인, 거리의 변화라는 네 값이다.
 
 이렇게 학습한 모델은 텍스트 대신 입력 사진과 카메라를 조건으로 하는 2D prior가 된다.
 Zero-1-to-3도 3D를 얻을 때는 이 모델을 2D prior로 삼아 score distillation 계열의 최적화로 neural field를 최적화한다.
@@ -286,26 +293,24 @@ MVDream은 여러 시점을 한 번에 함께 생성해 시점 사이의 일관�
 구조는 text-to-image U-Net을 거의 그대로 둔다.
 바꾼 곳은 두 군데다.
 
-- 2D self-attention을 네 시점의 token 전체에 걸치도록 넓힌다. 한 시점의 픽셀이 다른 시점의 픽셀을 직접 참조할 수 있다. MVDream은 이를 3D self-attention이라 부른다.
+- 2D self-attention을 네 시점의 token 전체에 걸치도록 넓힌다.
+  한 시점의 픽셀이 다른 시점의 픽셀을 직접 참조할 수 있다.
+  MVDream은 이를 3D self-attention이라 부른다.
 - 시점마다 카메라 파라미터를 작은 MLP로 embedding해 timestep embedding에 더한다.
 
 새 attention 층을 덧붙이지 않고 기존 층을 넓힌 덕분에, 사전학습한 가중치로 초기화할 수 있다.
-MVDream은 Stable Diffusion 2.1에서 출발해, 학습 batch의 70%는 Objaverse 렌더링, 30%는 LAION 부분집합에서 뽑는다.
-2D 데이터를 계속 섞어 2D 모델이 가진 다양한 개념을 잊지 않게 한다.
+MVDream은 Objaverse 렌더링에 2D 이미지·텍스트 데이터를 계속 섞어 학습해, 2D 모델이 가진 다양한 개념을 잊지 않게 한다.
 
 MVDream은 이렇게 학습한 모델을 고정하고, SDS로 3D 표현을 맞춘다.
 갱신마다 네 시점을 함께 렌더링하고, 모델은 네 이미지를 함께 보면서 각 이미지에 섞인 noise를 예측한다.
 뒤에서 본 말의 꼬리 자리에 얼굴이 생기면, 모델은 그 이미지와 나머지 세 시점의 관계도 함께 평가할 수 있다.
 MVDream의 비교에서 카메라를 아는 한 시점 모델은 여전히 Janus 문제가 심했고, 두 시점 모델은 크게 줄었으며, 네 시점 모델에서는 거의 사라졌다.
-물체마다 최적화를 거치는 비용은 여전히 남는다.
-MVDream은 음영을 적용한 SDS 설정에서 V100 한 대로 물체 하나에 약 1.5시간에서 2시간이 걸린다고 보고했다.
 
 ### 3-3. 많은 시점의 생성과 3D 복원
 
-MVDream에서 Janus 문제는 줄었지만, 물체마다 SDS로 1.5시간 넘게 최적화하는 비용은 남는다.
+MVDream에서 Janus 문제는 줄었지만, 물체마다 SDS로 약 1.5시간에서 2시간 최적화하는 비용은 남는다.
 시점 이미지를 충분히 많이, 서로 맞게 생성할 수 있으면 SDS 없이 그 이미지들로 3D를 복원할 수 있다.
 NeRF나 Gaussian Splatting으로 장면을 복원할 때처럼 생성한 이미지를 촬영 사진처럼 쓰는 것이다.
-그러려면 생성한 시점들이 서로 잘 맞아야 한다.
 
 SV3D는 이 일관성을 영상 모델에서 가져온다.[^sv3d]
 영상 생성 모델은 이웃 프레임이 자연스럽게 이어지는 영상을 만들도록 학습되었다.
@@ -330,7 +335,7 @@ Raymap은 latent의 각 위치에 그 픽셀을 지나는 광선의 원점과 �
 
 생성한 두 시점에서 같은 무늬의 위치가 조금씩 어긋날 수 있다.
 그래서 CAT3D는 NeRF 복원에 픽셀 단위 오차보다 고수준 유사도를 보는 LPIPS(learned perceptual image patch similarity) 손실을 더해, 작은 불일치에 덜 민감하게 만든다.
-CAT3D의 단일 입력 실험에서는 A100 GPU 16대로 80개 시점을 생성하는 데 5초, 장면을 복원하는 데 55초가 걸렸다.
+CAT3D의 단일 입력 실험에서는 A100 GPU(graphics processing unit) 16대로 80개 시점을 생성하는 데 5초, 장면을 복원하는 데 55초가 걸렸다.
 CAT3D는 물체뿐 아니라 장면 전체도 만든다.
 
 ## 4. Feed-forward 복원
@@ -344,7 +349,7 @@ SV3D와 CAT3D에서는 시점 이미지를 생성한 뒤에도 물체나 장면�
 
 먼저 시점 생성 없이 입력 사진 한 장만 쓰는 경우다.
 LRM(Large Reconstruction Model)은 사진 한 장을 입력받아 물체 전체의 triplane NeRF를 예측한다.[^lrm]
-Transformer가 이미지의 patch feature에서 세 평면에 저장할 feature $(3\times64\times64\times80)$을 만들고, 공유 MLP가 그 평면을 읽어 3D 점의 색과 density를 낸다.
+Transformer가 이미지의 patch feature에서 세 평면에 저장할 feature를 만들고, 공유 MLP가 그 평면을 읽어 3D 점의 색과 density를 낸다.
 학습 때는 입력 사진의 카메라와 다른 세 카메라에서 렌더링해, 각 카메라의 정답 이미지와 비교한다.
 앞면이 잘 맞아도 다른 각도에서 드러나는 형상과 무늬가 어긋나면 그 오차가 손실에 남는다.
 LRM은 Objaverse의 합성 자산과 MVImgNet의 촬영 영상으로 이런 대응을 학습했다.
@@ -366,7 +371,7 @@ Instant3D는 A100 한 대에서 두 단계를 합쳐 물체 하나에 약 20초�
 
 LGM은 복원기가 내는 표현을 triplane NeRF에서 3D Gaussian으로 바꿨다.[^lgm]
 저자들은 triplane과 volume rendering의 비용이 학습 해상도를 낮게 묶는다고 보았다.
-LGM에서는 U-Net이 multi-view diffusion model로 생성한 네 시점을 받아 pixelSplat처럼 픽셀마다 Gaussian을 예측하고, 이를 합쳐 최대 65,536개의 Gaussian으로 물체를 나타낸다.
+LGM에서는 U-Net이 multi-view diffusion model로 생성한 네 시점을 받아 pixelSplat처럼 픽셀마다 Gaussian을 예측하고, 이를 합쳐 물체를 나타낸다.
 LGM은 512 해상도에서 학습했고, 물체 하나를 약 5초에 생성한다고 보고했다.
 
 남는 문제는 Instant3D 원논문이 밝힌다.
@@ -400,12 +405,7 @@ SLAT는 voxel 위치 $p_i$와 그 위치의 latent 벡터 $h_i$의 쌍을 모은
 위치는 대략의 형상을, latent는 그 근처의 세부 형상과 색을 담는다.
 
 Encoder는 3D 자산을 여러 시점에서 렌더링한 이미지에서 사전학습한 이미지 encoder DINOv2의 feature를 voxel마다 모으고, sparse Transformer VAE(variational autoencoder)로 압축한다.
-Decoder는 같은 latent에서 세 가지 3D 표현을 낸다.
-
-- 3D Gaussian: voxel마다 Gaussian 여러 개의 위치 offset, 색, 크기, 불투명도, 회전을 낸다.
-- Radiance field: voxel마다 작은 국소 radiance volume을 낸다.
-- Mesh: SDF(signed distance function)와, 미분 가능한 mesh 추출 방법인 FlexiCubes의 파라미터를 내 mesh를 얻는다.
-
+Decoder는 같은 latent에서 3D Gaussian, radiance field, mesh 세 가지 표현을 낸다.
 사용자는 렌더링 품질이 필요하면 Gaussian을, 게임 엔진에 넣으려면 mesh를 고른다.
 
 생성은 두 단계다.
@@ -417,9 +417,14 @@ Voxel 수가 물체마다 다르므로 sparse 구조를 다루는 Transformer를
 TRELLIS는 두 생성 모델을 rectified flow라고 부른다.
 여기서 rectified flow는 noise와 데이터를 직선으로 잇는 경로에서 velocity를 회귀하는 flow matching 목표를 뜻하고, reflow는 하지 않는다.
 TRELLIS는 각 단계의 diffusion model을 rectified flow 모델로 바꾸면 생성 품질과 prompt 일치가 모두 좋아졌다고 보고했다.
-모델은 최대 20억 파라미터다.
 
-<Details summary="TRELLIS의 학습과 조건 입력 세부">
+<Details summary="TRELLIS의 decoder, 학습, 조건 입력 세부">
+
+세 decoder가 내는 값은 다음과 같다.
+
+- 3D Gaussian: voxel마다 Gaussian 여러 개의 위치 offset, 색, 크기, 불투명도, 회전을 낸다.
+- Radiance field: voxel마다 작은 국소 radiance volume을 낸다.
+- Mesh: SDF와, 미분 가능한 mesh 추출 방법인 FlexiCubes의 파라미터를 내 mesh를 얻는다.
 
 Encoder는 Gaussian decoder와 함께 학습하고, 다른 decoder는 encoder를 고정한 채 decoder만 학습한다.
 두 생성 단계 모두 timestep은 DiT처럼 adaptive layer normalization(adaLN)으로 넣고, 텍스트 조건(CLIP feature)과 이미지 조건(DINOv2 feature)은 cross-attention으로 넣는다.
@@ -432,7 +437,7 @@ Hunyuan3D 2.0은 사진 한 장에서 형상과 texture를 따로 만든다.[^hu
 먼저 Hunyuan3D-DiT가 texture 없는 mesh를 생성하고, 그다음 Hunyuan3D-Paint가 그 mesh에 texture를 입힌다.
 
 형상 쪽의 latent는 격자가 아니라 표면 점들을 요약한 순서 없는 token의 집합이다.
-Decoder는 임의의 3D 점에서 이 token들을 읽어 SDF 값을 내고, 그 SDF에서 mesh를 얻는다.
+Decoder는 임의의 3D 점에서 이 token들을 읽어 SDF(signed distance function) 값을 내고, 그 SDF에서 mesh를 얻는다.
 
 <Details summary="ShapeVAE의 encoder와 decoder">
 
@@ -468,9 +473,7 @@ DreamFusion의 ablation에서 시점 문구를 쓰지 않은 기본 설정은 �
 그래서 DreamFusion은 색을 빼고 형상만 음영으로 렌더링한 이미지에서도 같은 지표를 쟀다.
 
 TRELLIS는 학습에 쓰지 않은 Toys4k 데이터셋에서 여러 지표를 함께 쓴다.
-렌더링 이미지에서 추출한 feature와 point cloud에서 추출한 feature를 따로 평가하고, 각각 생성 결과와 기준 데이터의 feature 분포를 비교한다.
-이미지 feature에는 FID(Fréchet inception distance)에 쓰이는 Fréchet 거리와 커널 거리를, point cloud feature에는 Fréchet 거리를 보고한다.
-Prompt와의 일치는 CLIP score로 재고, 사용자 평가를 더했다.
+렌더링 이미지와 point cloud에서 각각 feature를 뽑아 생성 결과와 기준 데이터의 분포 거리를 재고, prompt와의 일치를 보는 CLIP score와 사용자 평가를 더했다.
 아직 하나로 정해진 지표는 없고, 논문마다 렌더링 기반 지표와 사람 평가를 함께 보고한다.
 
 ### 6-2. 학습 자료와 자산 활용
