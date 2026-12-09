@@ -8,7 +8,17 @@ import mitProbabilityPaths from "./assets/week11-mit-probability-paths.png";
 
 Flow matching은 noise에서 출발해 데이터에 도착하도록 표본을 움직여 이미지를 생성한다.[^survey]
 신경망이 예측하는 것은 각 위치와 시간에서 표본이 움직일 속도 벡터인 **velocity**다.
-그 velocity를 미리 측정한 학습 데이터는 없다.
+Noise에서 출발해 데이터에 도착하는 것은 diffusion model도 같고, 다른 것은 그 사이를 가는 방법이다.
+
+| 구분 | DDPM | Flow matching |
+|---|---|---|
+| 신경망이 예측하는 것 | 섞인 noise | 표본이 움직일 velocity |
+| 한 step | noise를 조금 걷어 내고 새 noise를 조금 더함 | velocity 방향으로 조금 이동 |
+| 무작위성 | step마다 있음 | 출발 noise를 뽑을 때만 있음 |
+| 같은 noise에서 다시 생성하면 | 매번 다른 이미지 | 항상 같은 이미지 |
+| 시간 표기 | $t=T$가 noise, $t=0$이 데이터 | $t=0$이 noise, $t=1$이 데이터 |
+
+Flow matching의 신경망이 예측할 velocity를 미리 측정한 학습 데이터는 없다.
 대신 무작위로 고른 noise 하나와 실제 이미지 하나를 직선으로 이으면, 그 쌍을 옮기는 velocity는 바로 계산할 수 있다.
 서로 다른 쌍이 한 시점에 같은 위치를 지나면 어느 velocity를 배워야 할까?
 
@@ -580,7 +590,7 @@ DDPM의 $q(x_t\mid x_0)$는 데이터와 Gaussian noise를 $\sqrt{\bar\alpha}$�
 Lipman 등은 데이터 한 점에 대한 diffusion 경로에서 flow matching의 조건부 velocity가 그 경로의 PF-ODE velocity와 같음을 보였다.
 두 velocity를 데이터에 대해 평균해도 이 관계는 유지된다.
 따라서 VP 경로에서 정확한 주변 velocity를 배운 flow matching과 정확한 score를 쓰는 VP diffusion은 같은 ODE로 생성한다.
-Flow matching에서는 forward SDE를 먼저 정하지 않고 $a_t$와 $b_t$를 직접 지정해 경로를 설계한다.
+Flow matching에서는 forward SDE를 먼저 정하지 않고 $a_t$와 $b_t$를 직접 지정해 경로를 설계한다.<Sidenote>Albergo 등은 stochastic interpolant라는 틀에서 flow와 diffusion을 하나로 다룬다.[^si]</Sidenote>
 
 <Details summary="조건부 velocity와 PF-ODE velocity가 같다는 계산">
 
@@ -609,15 +619,6 @@ $$
 조건부 velocity와 같은 식이다.
 Flow matching의 시간 방향으로 뒤집으면 두 velocity의 부호가 함께 바뀌므로 결론은 같다.
 </Details>
-
-세 접근을 나란히 놓으면 다음과 같다.<Sidenote>Albergo 등은 stochastic interpolant라는 틀에서 flow와 diffusion을 하나로 다룬다.[^si]</Sidenote>
-
-| 구분 | DDPM | Score 기반 SDE | Flow matching |
-|---|---|---|---|
-| 데이터와 noise를 잇는 방법 | 단계별 noise 추가 | forward SDE | 직접 정한 확률 경로 |
-| 신경망이 배우는 것 | noise | score | velocity |
-| 기본 생성 과정 | 단계마다 noise를 더하는 역방향 전이 | reverse SDE | ODE |
-| 결정론적 생성 | DDIM | PF-ODE | 기본 생성 과정이 이미 결정론적 |
 
 출발 분포도 고를 수 있다.
 직선 보간식과 조건부 velocity의 회귀식은 $z$가 다른 분포에서 나와도 성립한다.
