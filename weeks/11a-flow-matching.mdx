@@ -6,8 +6,8 @@ order: 0
 
 import mitProbabilityPaths from "./assets/week11-mit-probability-paths.png";
 
-DDPM의 denoiser는 이미지에 섞인 noise를 예측한다.
-Flow matching은 noise에서 데이터로 움직이는 속도 벡터인 **velocity**를 예측한다.[^survey]
+Flow matching은 noise에서 출발해 데이터에 도착하도록 표본을 움직여 이미지를 생성한다.[^survey]
+신경망이 예측하는 것은 각 위치와 시간에서 표본이 움직일 속도 벡터인 **velocity**다.
 그 velocity를 미리 측정한 학습 데이터는 없다.
 대신 무작위로 고른 noise 하나와 실제 이미지 하나를 직선으로 이으면, 그 쌍을 옮기는 velocity는 바로 계산할 수 있다.
 서로 다른 쌍이 한 시점에 같은 위치를 지나면 어느 velocity를 배워야 할까?
@@ -101,7 +101,6 @@ ODE에는 무작위성이 없으므로, 같은 출발점에서 풀면 언제나 
 ### 2-1. 확률 경로와 velocity field
 
 Noise는 $z\sim\mathcal N(0,I)$, 데이터는 $y$이고, 시간 $t\in[0,1]$은 $t=0$이 noise, $t=1$이 데이터다.
-DDPM에서 데이터에 noise를 더할 때와 시간 방향이 반대다.
 
 생성은 각 시점과 위치에 velocity를 하나씩 지정하는 ODE $dx_t/dt=v(x_t,t)$를 $x_0=z$에서 출발해 $t=1$까지 푸는 일이다.
 목표는 이렇게 풀었을 때 $x_1$이 데이터 분포를 따르게 하는 velocity field $v$를 찾는 것이다.
@@ -262,8 +261,6 @@ Lipman 등은 이 손실과 주변 velocity를 회귀하는 손실이 $\theta$�
 같은 $(x_t,t)$에 대해 모델은 값 하나만 낼 수 있는데, 학습 중에는 그 점을 지나는 여러 쌍의 서로 다른 목표를 본다.
 각 목표가 나타날 확률을 반영한 제곱 오차는 그 확률로 가중한 평균을 예측할 때 가장 작다.
 그 평균이 곧 주변 velocity다.
-Diffusion의 noise 예측도 같은 논리다.
-표본마다 실제로 섞인 noise를 맞히도록 학습해도, 신경망은 그 점에서 가능한 noise들의 평균을 배운다.[^dsm]
 
 <Details summary="두 손실이 상수만큼 다르다는 계산">
 
@@ -353,11 +350,12 @@ $t=0$에서 출발하면 noise는 모든 데이터와 같은 비율로 짝지어
 
 <Video src="https://www.youtube.com/watch?v=PNkMKWW8Khw" caption="Peter Holderrieth, MIT 6.S184 (2026) Lecture 2: Flow Matching. 조건부·주변 확률 경로와 velocity field, flow matching 손실을 다룬다. 강의 표기에서 z는 noise가 아니라 데이터 점이다." />
 
-## 3. Diffusion의 ODE 표현과 sampling
+## 3. 심화: Diffusion의 ODE 표현과 sampling
 
 <Callout type="note">
-이 절은 심화 내용이다.
-뒤 내용에 필요한 결론은 세 가지다.
+Flow matching을 처음 공부한다면 이 절과 다음 절은 건너뛰어도 된다.
+두 절은 flow matching을 diffusion과 잇는 심화 내용이다.
+이 절의 결론은 세 가지다.
 Diffusion도 무작위 noise를 더하지 않고 같은 분포를 만드는 ODE로 바꿔 쓸 수 있다.
 DDIM은 그 ODE를 Euler 방법으로 푸는 한 가지 방식이다.
 DPM-Solver 같은 solver는 같은 품질을 더 적은 신경망 호출로 얻는다.
@@ -559,11 +557,10 @@ DDIM은 구간의 시작점에서 예측한 noise를 다음 시점까지 그대�
 DPM-Solver는 구간 중간에서도 신경망을 호출해 예측이 바뀌는 정도를 반영하는 고차 solver다.[^solver]
 한 step 안에서 신경망을 여러 번 호출할 수 있으므로, 속도를 비교할 때는 step 수가 아니라 NFE를 기준으로 삼는다.
 
-## 4. Flow matching과 diffusion의 대응
+## 4. 심화: Flow matching과 diffusion의 대응
 
 <Callout type="note">
-이 절도 심화 내용이다.
-결론은 두 가지다.
+이 절의 결론은 두 가지다.
 Diffusion과 flow matching은 noise와 데이터를 섞는 계수만 다른 같은 틀이고, 직선 경로는 그 가운데 가장 단순한 선택이다.
 모델이 noise, 데이터, velocity 가운데 무엇을 예측하든 서로 바꿔 쓸 수 있다.
 </Callout>
@@ -633,6 +630,8 @@ Diffusion의 PF-ODE는 데이터에 Gaussian noise를 더하는 forward 과정�
 같은 $x_t$와 $t$에서 신경망이 무엇을 출력할지는 고를 수 있다.
 데이터 예측 $\hat y$, noise 예측 $\hat z$, velocity 예측 $\hat v$는 두 선형 관계 $x_t=a_t\hat y+b_t\hat z$, $\hat v=\dot a_t\hat y+\dot b_t\hat z$로 묶여 있다.
 $x_t$는 입력으로 주어지므로, 신호와 noise가 모두 있는 중간 시점에서는 셋 가운데 하나를 알면 나머지 둘이 정해진다.
+Diffusion의 noise 예측도 조건부 velocity 회귀와 같은 논리로 평균을 배운다.
+표본마다 실제로 섞인 noise를 맞히도록 학습해도, 신경망은 그 점에서 가능한 noise들의 평균을 배운다.[^dsm]
 직선 경로에서는 $x_t=t\hat y+(1-t)\hat z$, $\hat v=\hat y-\hat z$다.
 첫 식에 $\hat z=\hat y-\hat v$를 넣으면 $x_t=\hat y-(1-t)\hat v$이고, $\hat y=\hat z+\hat v$를 넣으면 $x_t=\hat z+t\hat v$다.
 
