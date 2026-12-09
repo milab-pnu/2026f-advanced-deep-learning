@@ -8,6 +8,16 @@ import imageDiffusionProcess from "./assets/week10-image-diffusion-process.webp"
 import vaeBasic from "./assets/week10-vae-basic.png";
 import reversePosterior from "./assets/week10-reverse-posterior.png";
 
+<Details summary="Prerequisites (from CME296)">
+- Linear algebra: vectors, matrices, gradient, divergence
+
+- Probability theory: Bayes' rule, conditional/marginal probability, expectation, covariance, Gaussian distribution
+
+- Differential equations: ordinary/stochastic differential equations, numerical solvers
+
+- Basics of machine learning: loss function, training, inference, neural network
+</Details>
+
 Diffusion model은 무작위 noise에서 출발해 noise를 조금씩 걷어 내며 이미지를 만든다.[^survey]
 
 <Figure src={imageDiffusionProcess.src} alt="고양이 이미지에서 오른쪽으로 갈수록 noise가 많아진다. 위 화살표는 forward diffusion을, 아래의 반대 방향 화살표는 학습된 reverse denoising을 나타낸다." caption="위 화살표는 데이터에 noise를 추가하는 forward process, 아래 화살표는 noise에서 데이터를 생성하는 reverse process를 나타낸다." source="Dragweb, Image diffusion process" wide />
