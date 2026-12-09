@@ -18,8 +18,7 @@ Reflow는 생성 궤적의 출발점과 도착점을 새 학습 쌍으로 삼아
 
 Rectified flow는 flow matching과 같은 시기에 따로 제안되었고, 첫 학습은 직선 경로의 flow matching과 같다.[^rf]
 Noise $z$와 데이터 $y$를 $x_t=(1-t)z+ty$로 잇고($t=0$이 noise, $t=1$이 데이터), 신경망이 $y-z$를 회귀한다.
-원논문은 이렇게 얻은 flow를 1-rectified flow라 부르고, 여기에 reflow를 더한다.
-Stable Diffusion 3(SD3)처럼 reflow 없이 직선 경로로 한 번 학습한 모델을 rectified flow라 부르는 문헌도 있다.[^sd3]
+원논문은 이렇게 한 번 학습한 모델을 1-rectified flow라 부른다.<Sidenote>Stable Diffusion 3(SD3)처럼 직선 경로로 한 번만 학습한 모델을 rectified flow라 부르는 문헌도 있다.[^sd3]</Sidenote>
 
 학습에 쓸 noise와 데이터의 쌍을 뽑는 결합분포를 coupling이라 한다.
 Flow matching은 보통 $z$와 $y$를 서로 독립으로 뽑는다(independent coupling).
@@ -36,7 +35,6 @@ $$
 생성은 이 velocity field를 따라 상미분방정식(ordinary differential equation, ODE) $dx_t/dt=u_t(x_t)$를 푸는 일이다.
 해가 유일한 ODE에서는 서로 다른 두 궤적이 같은 시간에 같은 점을 지날 수 없다.
 같은 점을 지나면 그 뒤로는 같은 길을 가야 하기 때문이다.
-그래서 학습에 쓴 직선들은 교차해도 생성 궤적은 교차하지 않는다.
 학습 직선은 교차점을 그대로 지나가지만, 생성 궤적은 교차할 수 없으므로 교차점 근처에서 서로 비켜 가며 휜다.
 
 ### 1-2. 교차점의 평균 velocity
@@ -117,12 +115,14 @@ Independent coupling이면 네 조합이 1/4씩 뽑힌다.
 Euler 방법은 한 step 동안 velocity가 변하지 않는다고 보고 $x_{t+h}=x_t+h\,v_\theta(x_t,t)$로 이동한다.
 궤적이 등속 직선이면 velocity가 처음부터 끝까지 같으므로 한 step으로도 끝점에 정확히 닿는다.
 궤적이 휘면 step 안에서 velocity가 바뀌고, step이 클수록 그 차이가 오차로 쌓인다.
-Independent coupling에서 $t=0$의 주변 velocity는 $u_0(z)=\mathbb E[y]-z$이므로, Euler 한 step은 정확한 주변 velocity를 써도 모든 noise를 데이터의 평균 $\mathbb E[y]$로 보낸다.
+$t=0$에서는 $x_0=z$이고, independent coupling에서는 $y$가 $z$와 독립이라 $z$를 알아도 $y$에 대한 정보가 없다.
+그래서 $t=0$의 주변 velocity는 $u_0(z)=\mathbb E[y-z\mid x_0=z]=\mathbb E[y]-z$다.
+Euler 한 step은 정확한 주변 velocity를 써도 $z+(\mathbb E[y]-z)=\mathbb E[y]$, 곧 모든 noise를 데이터의 평균으로 보낸다.
 앞의 그림에서 $z_1$과 $z_2$의 점선 화살표가 모두 $(2,0)$에 떨어지는 것이 그 결과이고, ODE를 끝까지 푼 $z_1$ 중심의 궤적은 $(2,1)$에 도착한다.
 
 실제 이미지에서도 같은 일이 일어난다.
-CIFAR-10에서 1-rectified flow를 적응형 solver(RK45)로 끝까지 풀면 FID(Fréchet inception distance, 낮을수록 좋음)가 2.58이지만, Euler 한 step으로 풀면 378이다.
-같은 논문에서 diffusion의 probability flow ODE(PF-ODE)를 Euler 한 step으로 풀었을 때도 FID는 451이었다.
+CIFAR-10에서 1-rectified flow를 오차에 맞춰 step 크기를 스스로 조절하는 Runge–Kutta 계열 solver(RK45)로 끝까지 풀면 FID(Fréchet inception distance, 낮을수록 좋음)가 2.58이지만, Euler 한 step으로 풀면 378이다.
+Rectified flow 원논문에서 diffusion의 probability flow ODE(PF-ODE)를 Euler 한 step으로 풀었을 때도 FID는 451이었다.
 
 ## 2. Reflow를 통한 생성 궤적의 직선화
 
@@ -130,8 +130,11 @@ CIFAR-10에서 1-rectified flow를 적응형 solver(RK45)로 끝까지 풀면 FI
 
 앞의 예시에서 ODE를 끝까지 풀면 위쪽 noise는 위쪽 데이터에, 아래쪽 noise는 아래쪽 데이터에 도착했다.
 이 출발점과 도착점을 새 쌍으로 삼아 직선으로 이으면, 독립으로 짝지을 때 있던 대각선 쌍이 사라져 교차점에서 평균할 방향이 하나뿐이다.
+위아래 덩어리를 각각 중심점으로 대표하면 새 쌍은 $(z_1,y_1)$과 $(z_2,y_2)$이고, 두 직선은 높이 1과 $-1$의 수평선이라 교차하지 않는다.
+두 패널 그림의 오른쪽(Reflow 후)이 이 경우다.
+각 직선 위의 velocity는 처음부터 끝까지 $(2,0)$이고, Euler 한 step이 $z_1+(2,0)=(2,1)=y_1$로 정확히 끝점에 닿는다.
 이렇게 앞 flow의 끝점 쌍으로 velocity field를 다시 학습하는 것이 reflow다.
-일반적으로도 생성 궤적은 서로 교차하지 않으므로, 그 양 끝을 이은 새 직선은 독립으로 짝지은 직선보다 훨씬 덜 엇갈린다.
+일반적으로도 생성 궤적은 서로 교차하지 않으므로, 그 양 끝을 이은 새 직선은 독립으로 짝지은 직선보다 덜 엇갈리는 경향이 있다.
 다만 휜 궤적의 양 끝을 직선으로 이으면 새 직선끼리 다시 교차할 수 있어서, 한 번의 reflow로 교차가 모두 사라지지는 않는다.
 
 1. 평소처럼 independent coupling으로 flow matching을 학습한다.
@@ -162,11 +165,6 @@ $$
 
 [원본 그림](https://github.com/lqiang67/rectified-flow/blob/main/assets/rf_toy_illustration.png) · [그림 이용 조건](https://github.com/lqiang67/rectified-flow/blob/main/LICENSE)
 
-앞의 수치 예처럼 위아래 덩어리를 각각 중심점으로 대표하면 새 쌍은 $(z_1,y_1)$과 $(z_2,y_2)$다.
-두 직선은 높이 1과 $-1$의 수평선이라 교차하지 않는다.
-앞 그림의 오른쪽 패널이 이 경우다.
-각 직선 위의 velocity는 처음부터 끝까지 $(2,0)$이고, Euler 한 step이 $z_1+(2,0)=(2,1)=y_1$로 정확히 끝점에 닿는다.
-
 ### 2-2. 주변 분포 보존과 비용 감소
 
 Reflow가 생성 분포는 그대로 두고 궤적만 펴는지는 이론으로 확인할 수 있다.
@@ -175,18 +173,20 @@ Reflow가 생성 분포는 그대로 두고 궤적만 펴는지는 이론으로 
 
 첫째, 주변 분포가 보존된다.
 모든 시간 $t$에서 생성 궤적 위의 점 $Z_t$의 분포는 학습 직선 위의 점 $x_t$의 분포와 같다.
-$u_t$는 각 위치를 지나는 직선 방향의 평균이므로, 어느 위치와 시간에서든 생성 궤적이 실어 나르는 확률 질량이 직선 경로들이 실어 나르는 양과 같다.
-출발 분포가 같고 매 순간 질량의 흐름이 같으니, 두 과정의 분포는 시간마다 같다.
-특히 $\hat y$는 데이터 분포를 따른다.<Sidenote>Reflow를 되풀이할 때 보존되는 것은 양 끝의 분포다. 새 끝점 쌍을 직선으로 이으면 중간 시점의 분포는 이전 반복과 달라질 수 있다.</Sidenote>
+주변 velocity를 따라가면 시점마다 분포가 확률 경로 $p_t$가 된다는 flow matching의 성질이 여기서도 그대로 성립한다.
+앞의 예시에서 $t=0.5$의 학습 직선 위 점은 $(1,1)$에 1/4, $(1,0)$에 1/2, $(1,-1)$에 1/4이 있다.
+위쪽 noise 덩어리의 아래 절반이 가로축 근처까지 내려가는 것은 가운데의 절반을 채워야 하기 때문이다.
+특히 $\hat y$는 데이터 분포를 따른다.<Sidenote>Reflow를 되풀이할 때 반복 사이에 보존되는 것은 양 끝의 분포다. 새 끝점 쌍을 직선으로 이으면 중간 시점의 분포는 이전 반복의 중간 분포와 달라질 수 있다.</Sidenote>
 
 둘째, 이동 비용이 늘지 않는다.
-거리나 거리의 제곱처럼 볼록한(convex) 비용 함수 $c$라면 어느 것이든 다음이 성립한다.
+거리나 거리의 제곱처럼 볼록한(convex, 두 값의 평균에서의 함숫값이 함숫값의 평균 이하인) 비용 함수 $c$라면 어느 것이든 다음이 성립한다.
 
 $$
 \mathbb{E}\big[c(\hat y-z)\big]\le\mathbb{E}\big[c(y-z)\big]
 $$
 
-새 쌍의 변위 $\hat y-z$는 여러 직선 방향을 평균해 얻은 값이고, 평균한 벡터의 길이는 평균하기 전 벡터들의 평균 길이보다 길 수 없다.
+새 쌍의 변위 $\hat y-z$는 궤적을 따라간 velocity를 시간에 대해 평균한 값이고, 그 velocity는 다시 직선 방향들의 평균이다.
+곧 변위는 여러 직선 방향을 평균해 얻은 값이고, 평균한 벡터의 길이는 평균하기 전 벡터들의 평균 길이보다 길 수 없다.
 휜 길의 양 끝을 잇는 직선이 그 길보다 짧다는 것도 같은 뜻이다.
 앞의 예시의 교차점에서 두 방향 $(2,-2)$와 $(2,2)$의 크기는 각각 약 2.83이지만 평균 $(2,0)$의 크기는 2다.
 제곱 비용 $\lVert\hat y-z\rVert^2$로 보면 독립 쌍 네 개의 평균은 $(8+4+4+8)/4=6$이고, reflow 후의 쌍은 둘 다 4다.
@@ -219,9 +219,9 @@ $$
 </Details>
 
 셋째, reflow를 반복하면 궤적이 곧아진다.
-원논문은 궤적이 등속 직선에서 벗어난 정도를 수치로 정의하고, 이 값이 $k$번째 반복까지 가장 작은 경우 $1/k$에 비례하는 상한 아래로 내려감을 보였다.
-반복은 학습 직선이 더는 교차하지 않는 coupling에서 멈춘다.
-그때는 주변 velocity가 각 직선의 velocity와 같아져 reflow가 끝점 쌍을 바꾸지 않는다.
+원논문은 궤적이 등속 직선에서 벗어난 정도를 수치로 정의하고, reflow를 $k$번 반복하면 그 가운데 가장 곧은 flow의 이 값이 $1/k$에 비례하는 상한 이하가 됨을 보였다.
+학습 직선이 더는 교차하지 않는 coupling은 reflow의 고정점이다.
+그때는 주변 velocity가 각 직선의 velocity와 같아져 reflow가 끝점 쌍을 바꾸지 않는다.<Sidenote>교차가 없는 coupling이 평균 이동 비용을 최소로 하는 최적 수송(optimal transport) coupling과 같다는 보장은 1차원을 빼면 없다.</Sidenote>
 이론이 보장하는 직선화 속도는 느리지만, 원논문의 실험에서는 한 번의 reflow만으로도 궤적이 거의 직선이 되었다.
 
 <Details summary="직선성의 정의와 수렴 속도">
@@ -256,10 +256,6 @@ $$
 원논문의 가정 아래에서는 거꾸로 reflow가 쌍을 바꾸지 않으면 교차도 없다.
 </Details>
 
-평균 이동 비용 $\mathbb{E}[c(y-z)]$를 가장 작게 만드는 coupling을 최적 수송(optimal transport) coupling이라 한다.
-Reflow가 겨냥하는 것은 특정 비용의 최솟값이 아니라 교차가 없는 coupling이다.
-그래서 반복해도 최적 수송 coupling에 닿는다는 보장은 1차원을 빼면 없다.
-
 ### 2-3. 직선화의 효과와 대가
 
 원논문은 CIFAR-10에서 같은 U-Net 구조로 reflow를 반복해 비교했다.
@@ -276,14 +272,14 @@ Distillation은 여러 step으로 푼 결과를 적은 step의 모델이 재현�
 | Diffusion PF-ODE (DDPM과 같은 noise 경로) | 451 | 16.23 | 3.93 (140) |
 
 표에서 reflow의 효과가 가장 큰 곳은 Euler 한 step 열이다.
-두 번째 reflow는 이 열에서는 도움이 되지만, distillation까지 적용한 열에서는 한 번만 reflow한 모델의 FID가 가장 낮다.
+두 번째 reflow는 이 열에서는 도움이 되지만, distillation까지 적용한 열에서는 한 번만 reflow한 모델(2-rectified flow)의 FID가 가장 낮다.
 
 대가는 두 가지다.
 첫째, 많은 step으로 끝까지 풀 때의 품질이 조금씩 나빠진다.
 전체 풀이 FID가 2.58, 3.36, 3.96으로 올라갔다.
 실제 모델은 velocity를 정확히 알지 못한다.
 Reflow는 앞 모델이 만든 이미지로 학습하므로 앞 모델의 오차를 물려받고, 새 모델의 학습 오차가 그 위에 더해진다.
-오차가 이렇게 쌓이므로 reflow를 여러 번 되풀이하는 데는 한계가 있고, 표에서도 세 번째 모델의 전체 풀이 FID가 가장 높다.
+오차가 이렇게 쌓이므로 reflow를 여러 번 되풀이하는 데는 한계가 있고, 표에서도 세 번째 모델(3-rectified flow)의 전체 풀이 FID가 가장 높다.
 
 둘째, 쌍을 만드는 비용이 든다.
 CIFAR-10 실험에서는 reflow 한 번마다 ODE를 끝까지 풀어 400만 쌍을 만들고, 그 쌍으로 300,000 step을 미세조정했다.
