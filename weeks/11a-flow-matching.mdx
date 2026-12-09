@@ -12,14 +12,98 @@ Flow matching은 noise에서 데이터로 움직이는 속도 벡터인 **veloci
 대신 무작위로 고른 noise 하나와 실제 이미지 하나를 직선으로 이으면, 그 쌍을 옮기는 velocity는 바로 계산할 수 있다.
 서로 다른 쌍이 한 시점에 같은 위치를 지나면 어느 velocity를 배워야 할까?
 
-## 1. Flow matching의 학습과 생성
+## 1. ODE와 Euler 방법
 
-### 1-1. 확률 경로와 velocity field
+### 1-1. Velocity가 정하는 궤적
+
+직선 위를 움직이는 점의 위치를 $x(t)$라 하면, 위치를 시간으로 미분한 $dx/dt$가 그 순간의 velocity다.
+상미분방정식(ordinary differential equation, ODE)은 이 velocity를 위치와 시간의 함수로 정해 주는 식이다.
+
+$$
+\frac{dx}{dt}=v(x,t).
+$$
+
+$v$는 "지금 시간 $t$에 위치 $x$에 있으면 이 velocity로 움직여라"를 모든 위치와 시간에 대해 적어 둔 규칙이고, velocity field라 부른다.
+출발점 $x(0)=x_0$를 정하고 이 규칙을 매 순간 따라가면 궤적 $x(t)$ 하나가 정해진다.
+ODE를 푼다는 것은 이 궤적을 구한다는 뜻이다.
+
+<Callout type="example">
+$dx/dt=-x$이고 $x(0)=2$라 하자.
+위치가 양수이면 velocity가 음수이므로 점은 0 쪽으로 움직이고, 0에 가까워질수록 느려진다.
+이 ODE의 해는 $x(t)=2e^{-t}$다.
+미분하면 $dx/dt=-2e^{-t}=-x(t)$로 규칙을 만족하고, $t=0$을 넣으면 2로 출발점도 맞기 때문이다.
+$t=1$에서의 위치는 $2e^{-1}\approx0.736$이다.
+</Callout>
+
+움직인 거리는 velocity를 시간에 대해 적분한 값이므로, 도착점은 다음과 같이 쓸 수 있다.
+
+$$
+x(1)=x(0)+\int_0^1 v\bigl(x(t),t\bigr)\,dt.
+$$
+
+적분 안의 velocity가 아직 모르는 위치 $x(t)$에 달려 있어서, 이 적분은 궤적을 알아야 계산할 수 있다.
+위의 예처럼 해를 식으로 쓸 수 있는 경우는 드물고, $v$가 신경망이면 불가능하다.
+이미지에서는 $x$가 모든 픽셀 값을 모은 벡터이고 $v$도 같은 크기의 벡터지만, 식의 뜻은 1차원과 같다.
+
+### 1-2. Euler 방법
+
+해를 식으로 쓸 수 없으면 궤적을 짧은 구간으로 나누어 근사한다.
+짧은 시간 $h$ 동안은 velocity가 거의 변하지 않는다고 보고, 지금의 velocity로 $h$만큼 이동한다.
+
+$$
+x(t+h)\approx x(t)+h\,v\bigl(x(t),t\bigr).
+$$
+
+도착한 곳에서 velocity를 다시 계산해 같은 일을 되풀이한다.
+이것이 Euler 방법이고, 한 번의 이동을 step이라 한다.
+
+<Callout type="example">
+앞의 $dx/dt=-x$, $x(0)=2$를 $t=1$까지 풀어 보자.
+정확한 답은 약 0.736이다.
+
+- 1 step($h=1$): $2+1\times(-2)=0$.
+  오차는 0.736이다.
+- 2 step($h=0.5$): $2\to2+0.5\times(-2)=1\to1+0.5\times(-1)=0.5$.
+  오차는 0.236이다.
+- 4 step($h=0.25$): $2\to1.5\to1.125\to0.844\to0.633$.
+  오차는 0.103이다.
+- 8 step($h=0.125$): 도착점은 약 0.687이고 오차는 0.049다.
+
+Step 수를 두 배로 늘릴 때마다 오차가 대략 절반으로 준다.
+</Callout>
+
+오차는 step 안에서 velocity가 변하기 때문에 생긴다.
+위의 예에서 첫 velocity는 $-2$지만 점이 0에 가까워지면서 velocity의 크기도 줄어드는데, 1 step 풀이는 $-2$를 끝까지 썼다.
+반대로 velocity가 처음부터 끝까지 같은 등속 직선 궤적이라면 1 step으로도 정확한 답이 나온다.
+$v$가 신경망이면 step마다 신경망을 한 번 호출하므로, step 수가 곧 계산 비용이다.
+적은 step으로 정확한 답을 얻으려면 궤적이 곧아야 한다.
+
+### 1-3. 교차하지 않는 궤적과 분포의 이동
+
+$v$가 위치에 따라 급격히 변하지 않으면, 출발점 하나에서 나오는 궤적은 하나뿐이다.
+이 성질에서 두 가지가 따라 나온다.
+
+첫째, 서로 다른 두 궤적은 같은 시간에 같은 점을 지날 수 없다.
+같은 시간에 같은 점에 있다면 그 뒤로는 같은 규칙을 따라 같은 길을 가고, 시간을 거꾸로 따라가도 마찬가지여서 처음부터 같은 궤적이어야 한다.
+앞의 예에서 출발점이 2와 1인 궤적은 $2e^{-t}$와 $e^{-t}$로, 서로 가까워지지만 만나지 않고 위아래 순서도 바뀌지 않는다.
+
+둘째, 출발점이 정해지면 도착점도 정해진다.
+ODE에는 무작위성이 없으므로, 같은 출발점에서 풀면 언제나 같은 곳에 도착한다.
+매 step에 작은 무작위 noise를 더하며 움직이는 식이 확률미분방정식(stochastic differential equation, SDE)이고, SDE에서는 같은 출발점에서도 궤적이 매번 달라진다.
+
+출발점 하나가 아니라 출발점의 분포를 생각하면 ODE는 분포를 옮기는 장치가 된다.
+앞의 예에서 출발점을 $x_0\sim\mathcal N(0,1)$에서 뽑아 모두 같은 ODE로 $t=1$까지 옮기면, 각 점은 $x_1=e^{-1}x_0$에 도착하므로 도착점의 분포는 $\mathcal N(0,e^{-2})$다.
+생성 모델은 이 그림을 거꾸로 쓴다.
+출발 분포를 noise로, 도착 분포를 데이터 분포로 정해 두고, 그렇게 옮겨 주는 velocity field를 신경망으로 학습한다.
+
+## 2. Flow matching의 학습과 생성
+
+### 2-1. 확률 경로와 velocity field
 
 Noise는 $z\sim\mathcal N(0,I)$, 데이터는 $y$이고, 시간 $t\in[0,1]$은 $t=0$이 noise, $t=1$이 데이터다.
 DDPM에서 데이터에 noise를 더할 때와 시간 방향이 반대다.
 
-생성은 각 시점과 위치에 velocity를 하나씩 지정하는 상미분방정식(ordinary differential equation, ODE) $dx_t/dt=v(x_t,t)$를 $x_0=z$에서 출발해 $t=1$까지 푸는 일이다.
+생성은 각 시점과 위치에 velocity를 하나씩 지정하는 ODE $dx_t/dt=v(x_t,t)$를 $x_0=z$에서 출발해 $t=1$까지 푸는 일이다.
 목표는 이렇게 풀었을 때 $x_1$이 데이터 분포를 따르게 하는 velocity field $v$를 찾는 것이다.
 신경망 $v_\theta$로 정의한 이런 ODE 생성 모델을 continuous normalizing flow라 부른다.
 예전에는 이 모델을 likelihood로 학습했는데, 학습 step마다 ODE를 수치적으로 풀어야 해서 비쌌다.[^flow]
@@ -161,7 +245,7 @@ $$
 실제로는 한 점 $x$를 지날 수 있는 모든 쌍과 그 확률을 알아야 하므로, 데이터 분포 전체에 대한 적분이 필요하다.
 그래서 주변 velocity를 직접 회귀하는 손실 $\mathbb E_{t,\,x\sim p_t}\lVert v_\theta(x,t)-u_t(x)\rVert^2$은 그대로는 쓸 수 없다.
 
-### 1-2. 조건부 velocity를 목표로 한 회귀
+### 2-2. 조건부 velocity를 목표로 한 회귀
 
 해법은 계산할 수 없는 주변 velocity 대신, 쌍마다 바로 계산되는 조건부 velocity를 목표로 회귀하는 것이다.
 $t$를 $[0,1]$에서 균일하게 뽑고 손실을 다음과 같이 둔다.
@@ -229,10 +313,10 @@ def flow_matching_loss(model, y):            # y: (batch, 채널, 높이, 너비
     return ((model(x_t, t) - target) ** 2).mean()
 ```
 
-### 1-3. Velocity field를 따른 표본 생성
+### 2-3. Velocity field를 따른 표본 생성
 
 생성은 noise $z$에서 출발해 학습된 velocity를 따라 ODE를 푸는 일이다.
-가장 단순한 Euler 방법은 한 step에 시간 간격 $h$만큼 상태를 velocity 방향으로 옮긴다.
+Euler 방법의 velocity 자리에 학습한 $v_\theta$를 넣는다.
 
 $$
 x_{t+h}=x_t+h\,v_\theta(x_t,t).
@@ -269,12 +353,12 @@ $t=0$에서 출발하면 noise는 모든 데이터와 같은 비율로 짝지어
 
 <Video src="https://www.youtube.com/watch?v=PNkMKWW8Khw" caption="Peter Holderrieth, MIT 6.S184 (2026) Lecture 2: Flow Matching. 조건부·주변 확률 경로와 velocity field, flow matching 손실을 다룬다. 강의 표기에서 z는 noise가 아니라 데이터 점이다." />
 
-## 2. Diffusion의 ODE 표현과 sampling
+## 3. Diffusion의 ODE 표현과 sampling
 
-### 2-1. 같은 주변 분포를 만드는 PF-ODE
+### 3-1. 같은 주변 분포를 만드는 PF-ODE
 
 Flow matching의 ODE는 각 위치와 시간에 velocity를 하나만 준다.
-연속 시간의 diffusion은 확률 미분방정식(stochastic differential equation, SDE)으로 쓰며, 표본이 움직일 때마다 무작위성이 들어간다.
+연속 시간의 diffusion은 SDE로 쓰며, 표본이 움직일 때마다 무작위성이 들어간다.
 그런데 diffusion에도 무작위 항 없이 같은 분포를 만드는 ODE가 있다.
 Flow matching과 diffusion의 관계는 이 ODE를 놓고 비교한다.
 
@@ -392,7 +476,7 @@ DDPM에 대응하는 SDE에서 score 자리에 noise 예측으로 만든 추정�
 ODE의 해가 유일하면 초기 noise와 모델이 같을 때 생성 궤적도 같다.
 이 궤적을 수치적으로 따라가는 방법이 ODE solver다.
 
-### 2-2. DDIM과 DPM-Solver의 수치 근사
+### 3-2. DDIM과 DPM-Solver의 수치 근사
 
 결정론적 DDIM은 따로 제안된 sampler지만 PF-ODE의 수치해법으로 다시 읽을 수 있다.
 DDIM은 현재 시점 $t$에서 원본 추정 $\hat x_0$를 만들고, 원본 추정과 예측 noise $\hat\epsilon=\epsilon_\theta(x_t,t)$를 noise가 더 적은 다음 시점 $r$의 비율로 다시 섞는다.
@@ -467,9 +551,9 @@ DDIM은 구간의 시작점에서 예측한 noise를 다음 시점까지 그대�
 DPM-Solver는 구간 중간에서도 신경망을 호출해 예측이 바뀌는 정도를 반영하는 고차 solver다.[^solver]
 한 step 안에서 신경망을 여러 번 호출할 수 있으므로, 속도를 비교할 때는 step 수가 아니라 NFE를 기준으로 삼는다.
 
-## 3. Flow matching과 diffusion의 대응
+## 4. Flow matching과 diffusion의 대응
 
-### 3-1. Gaussian 경로와 PF-ODE
+### 4-1. Gaussian 경로와 PF-ODE
 
 여기서부터는 다시 flow matching의 시간 표기로 돌아가 $t=0$을 noise, $t=1$을 데이터로 둔다.
 직선 경로는 한 가지 선택일 뿐이다.
@@ -529,7 +613,7 @@ $z$를 다른 이미지 분포에서 뽑으면 같은 손실로 한 이미지 �
 Rectified flow 원논문은 이렇게 사람 얼굴 사진을 고양이 얼굴 사진으로 옮기는 예를 보였다.[^rf]
 Diffusion의 PF-ODE는 데이터에 Gaussian noise를 더하는 forward 과정에서 유도되므로 이런 경로를 바로 만들지 않는다.
 
-### 3-2. 예측 대상의 변환
+### 4-2. 예측 대상의 변환
 
 같은 $x_t$와 $t$에서 신경망이 무엇을 출력할지는 고를 수 있다.
 데이터 예측 $\hat y$, noise 예측 $\hat z$, velocity 예측 $\hat v$는 두 선형 관계 $x_t=a_t\hat y+b_t\hat z$, $\hat v=\dot a_t\hat y+\dot b_t\hat z$로 묶여 있다.
@@ -553,7 +637,7 @@ $\hat y$는 앞의 Euler 한 step이 도착한 1.93 그대로이고, $\hat z$는
 따라서 noise 예측 모델도 학습 때 사용한 경로의 계수에 맞춰 출력을 velocity로 바꾸면 ODE solver로 생성할 수 있다.
 무엇을 출력하느냐는 표현할 수 있는 대상을 바꾸지 않고, 학습 손실의 시간별 가중치와 수치적 성질을 바꾼다.<Sidenote>Diffusion의 v-prediction도 velocity라 부르지만, VP 경로를 각도 $\phi$로 매개화해 $x=\cos\phi\,x_0+\sin\phi\,\epsilon$로 쓰고 $\phi$에 대한 변화율 $v=\cos\phi\,\epsilon-\sin\phi\,x_0$를 예측한다.[^v] 직선 경로는 VP 경로가 아니므로 목표 $y-z$와는 다른 양이다.</Sidenote>
 
-### 3-3. 손실 가중치와 수치 오차
+### 4-3. 손실 가중치와 수치 오차
 
 경로 계수를 바꾸면 생성 결과도 달라질까?
 결론부터 말하면, noise를 Gaussian에서 독립으로 뽑는 한 velocity를 정확히 알고 ODE를 정확히 풀면 Gaussian 경로의 계수는 생성 결과를 바꾸지 않는다.
